@@ -1,0 +1,156 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/verify_otp_screen.dart';
+import '../../features/brand/presentation/screens/brand_info_screen.dart';
+import '../../features/brand/presentation/screens/upload_assets_screen.dart';
+import '../../features/calendar/presentation/screens/calendar_screen.dart';
+import '../../features/assets/presentation/screens/assets_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/post/presentation/screens/post_detail_screen.dart';
+import '../storage/secure_storage.dart';
+
+class AppRouter {
+  static final _rootNavigatorKey = GlobalKey<NavigatorState>();
+  static final _shellNavigatorKey = GlobalKey<NavigatorState>();
+
+  static final GoRouter router = GoRouter(
+    navigatorKey: _rootNavigatorKey,
+    initialLocation: '/login',
+    redirect: (context, state) async {
+      final storage = SecureStorage();
+      final isAuthenticated = await storage.isAuthenticated();
+      final path = state.uri.path;
+
+      // If not authenticated and not on auth pages, redirect to login
+      if (!isAuthenticated &&
+          !path.startsWith('/login') &&
+          !path.startsWith('/verify-otp')) {
+        return '/login';
+      }
+
+      // If authenticated and on auth pages, redirect to home
+      if (isAuthenticated &&
+          (path.startsWith('/login') || path.startsWith('/verify-otp'))) {
+        return '/home';
+      }
+
+      return null;
+    },
+    routes: [
+      // Auth Routes
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/verify-otp',
+        builder: (context, state) {
+          final phoneNumber = state.uri.queryParameters['phone'] ?? '';
+          return VerifyOtpScreen(phoneNumber: phoneNumber);
+        },
+      ),
+
+      // Onboarding Routes
+      GoRoute(
+        path: '/onboarding/brand-info',
+        builder: (context, state) => const BrandInfoScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding/upload-assets',
+        builder: (context, state) {
+          final brandId = state.uri.queryParameters['brandId'] ?? '';
+          return UploadAssetsScreen(brandId: brandId);
+        },
+      ),
+
+      // Main App with Bottom Navigation
+      ShellRoute(
+        navigatorKey: _shellNavigatorKey,
+        builder: (context, state, child) {
+          return MainScaffold(child: child);
+        },
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (context, state) => const CalendarScreen(),
+          ),
+          GoRoute(
+            path: '/assets',
+            builder: (context, state) => const AssetsScreen(),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsScreen(),
+          ),
+        ],
+      ),
+
+      // Detail Routes
+      GoRoute(
+        path: '/post/:id',
+        builder: (context, state) {
+          final postId = state.pathParameters['id'] ?? '';
+          return PostDetailScreen(postId: postId);
+        },
+      ),
+    ],
+  );
+}
+
+// Main scaffold with bottom navigation
+class MainScaffold extends StatefulWidget {
+  final Widget child;
+
+  const MainScaffold({super.key, required this.child});
+
+  @override
+  State<MainScaffold> createState() => _MainScaffoldState();
+}
+
+class _MainScaffoldState extends State<MainScaffold> {
+  int _currentIndex = 0;
+
+  void _onTap(int index) {
+    setState(() => _currentIndex = index);
+    switch (index) {
+      case 0:
+        context.go('/home');
+        break;
+      case 1:
+        context.go('/assets');
+        break;
+      case 2:
+        context.go('/settings');
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = GoRouterState.of(context).uri.path;
+    if (path == '/home') {
+      _currentIndex = 0;
+    } else if (path == '/assets') {
+      _currentIndex = 1;
+    } else if (path == '/settings') {
+      _currentIndex = 2;
+    }
+
+    return Scaffold(
+      body: widget.child,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: _onTap,
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.calendar_today),
+            label: 'Calendar',
+          ),
+          BottomNavigationBarItem(icon: Icon(Icons.image), label: 'Assets'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
+        ],
+      ),
+    );
+  }
+}

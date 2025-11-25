@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/storage/secure_storage.dart';
+import 'connect_accounts_screen.dart';
+import 'subscription_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  String _brandName = '';
+  String _phoneNumber = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserInfo();
+  }
+
+  Future<void> _loadUserInfo() async {
+    final storage = SecureStorage();
+    final phone = await storage.getPhoneNumber();
+    setState(() {
+      _phoneNumber = phone ?? '';
+      _brandName = 'My Brand'; // TODO: Load from API
+    });
+  }
+
+  Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Log Out'),
+            content: const Text('Are you sure you want to log out?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.error,
+                ),
+                child: const Text('Log Out'),
+              ),
+            ],
+          ),
+    );
+
+    if (confirmed != true) return;
+
+    final storage = SecureStorage();
+    await storage.clearAll();
+
+    if (mounted) {
+      context.go('/login');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        title: const Text('Settings'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // User Info Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 32,
+                    backgroundColor: AppColors.primary,
+                    child: Text(
+                      _brandName.isNotEmpty ? _brandName[0].toUpperCase() : 'B',
+                      style: AppTextStyles.h2.copyWith(color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_brandName, style: AppTextStyles.h3),
+                        const SizedBox(height: 4),
+                        Text(
+                          _phoneNumber,
+                          style: AppTextStyles.body.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Brand Settings
+          Text('BRAND', style: AppTextStyles.caption),
+          const SizedBox(height: 8),
+
+          _buildSettingsTile(
+            icon: Icons.business,
+            title: 'Brand Profile',
+            subtitle: 'Edit your brand information',
+            onTap: () {
+              // TODO: Navigate to brand profile screen
+            },
+          ),
+
+          _buildSettingsTile(
+            icon: Icons.link,
+            title: 'Connect Accounts',
+            subtitle: 'Manage social media connections',
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const ConnectAccountsScreen(),
+                ),
+              );
+            },
+          ),
+
+          _buildSettingsTile(
+            icon: Icons.diamond,
+            title: 'Subscription',
+            subtitle: 'Manage your plan',
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const SubscriptionScreen(),
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 24),
+
+          // App Settings
+          Text('APP', style: AppTextStyles.caption),
+          const SizedBox(height: 8),
+
+          _buildSettingsTile(
+            icon: Icons.swap_horiz,
+            title: 'Switch Brand',
+            subtitle: 'Change active brand',
+            onTap: () {
+              // TODO: Show brand switcher
+            },
+          ),
+
+          _buildSettingsTile(
+            icon: Icons.help,
+            title: 'Help & Support',
+            subtitle: 'Get help using the app',
+            onTap: () {
+              // TODO: Navigate to help screen
+            },
+          ),
+
+          const SizedBox(height: 24),
+
+          // Logout Button
+          OutlinedButton.icon(
+            onPressed: _logout,
+            icon: const Icon(Icons.logout, color: Colors.red),
+            label: const Text('Log Out', style: TextStyle(color: Colors.red)),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: Colors.red),
+            ),
+          ),
+
+          const SizedBox(height: 32),
+
+          // Version
+          Center(
+            child: Text(
+              'Version 1.0.0',
+              style: AppTextStyles.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettingsTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: Icon(icon, color: AppColors.primary),
+        title: Text(title, style: AppTextStyles.bodyMedium),
+        subtitle: Text(subtitle, style: AppTextStyles.small),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
