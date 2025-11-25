@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+// TODO: Re-enable when webview_flutter is added back (requires Xcode 15+)
+// import 'package:webview_flutter/webview_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
@@ -58,16 +59,27 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
 
       if (!mounted) return;
 
+      // TODO: Re-enable when webview_flutter is added back
       // Navigate to payment WebView
-      final success = await Navigator.push<bool>(
+      /* final success = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder:
               (context) =>
                   PaymentWebView(url: paymentUrl, invoiceId: invoiceId),
         ),
-      );
+      ); */
 
+      // Temporary: Show message that WebView is not available
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'Payment WebView temporarily disabled. Update Xcode to 15+ to enable.')),
+        );
+      }
+
+      const success = false; // Temporary
       if (success == true) {
         await _loadSubscription();
         if (mounted) {
@@ -98,138 +110,134 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         backgroundColor: AppColors.background,
         title: const Text('Subscription'),
       ),
-      body:
-          _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Current Status Card
-                    Card(
-                      color:
-                          isActive
-                              ? AppColors.success.withValues(alpha: 0.1)
-                              : null,
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          children: [
-                            Icon(
-                              isActive
-                                  ? Icons.check_circle
-                                  : Icons.hourglass_empty,
-                              size: 48,
-                              color:
-                                  isActive
-                                      ? AppColors.success
-                                      : AppColors.warning,
-                            ),
-                            const SizedBox(height: 12),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Current Status Card
+                  Card(
+                    color: isActive
+                        ? AppColors.success.withValues(alpha: 0.1)
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        children: [
+                          Icon(
+                            isActive
+                                ? Icons.check_circle
+                                : Icons.hourglass_empty,
+                            size: 48,
+                            color: isActive
+                                ? AppColors.success
+                                : AppColors.warning,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            isActive
+                                ? 'Premium Active'
+                                : isTrial
+                                    ? 'Trial Period'
+                                    : 'Inactive',
+                            style: AppTextStyles.h2,
+                          ),
+                          if (_expiryDate != null) ...[
+                            const SizedBox(height: 8),
                             Text(
-                              isActive
-                                  ? 'Premium Active'
-                                  : isTrial
-                                  ? 'Trial Period'
-                                  : 'Inactive',
-                              style: AppTextStyles.h2,
+                              'Expires: ${DateFormat('MMM d, yyyy').format(_expiryDate!)}',
+                              style: AppTextStyles.body.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
                             ),
-                            if (_expiryDate != null) ...[
-                              const SizedBox(height: 8),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+
+                  // Pricing Card
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Premium Plan', style: AppTextStyles.h2),
+                          const SizedBox(height: 8),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                'Expires: ${DateFormat('MMM d, yyyy').format(_expiryDate!)}',
-                                style: AppTextStyles.body.copyWith(
-                                  color: AppColors.textSecondary,
+                                '฿299',
+                                style: AppTextStyles.h1.copyWith(
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  '/ month',
+                                  style: AppTextStyles.body.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
                               ),
                             ],
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 24),
+
+                          // Benefits
+                          _buildBenefit('Unlimited AI-generated posts'),
+                          _buildBenefit('Auto-posting to all platforms'),
+                          _buildBenefit('Advanced content customization'),
+                          _buildBenefit('Priority support'),
+                          _buildBenefit('Analytics & insights'),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 32),
+                  ),
+                  const SizedBox(height: 32),
 
-                    // Pricing Card
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Premium Plan', style: AppTextStyles.h2),
-                            const SizedBox(height: 8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '฿299',
-                                  style: AppTextStyles.h1.copyWith(
-                                    color: AppColors.primary,
-                                  ),
+                  // Subscribe Button
+                  if (!isActive)
+                    ElevatedButton(
+                      onPressed: _isLoading ? null : _subscribe,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation(
+                                  Colors.white,
                                 ),
-                                const SizedBox(width: 8),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: Text(
-                                    '/ month',
-                                    style: AppTextStyles.body.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
+                            )
+                          : Text(
+                              isTrial
+                                  ? 'Upgrade to Premium'
+                                  : 'Renew Subscription',
                             ),
-                            const SizedBox(height: 24),
-
-                            // Benefits
-                            _buildBenefit('Unlimited AI-generated posts'),
-                            _buildBenefit('Auto-posting to all platforms'),
-                            _buildBenefit('Advanced content customization'),
-                            _buildBenefit('Priority support'),
-                            _buildBenefit('Analytics & insights'),
-                          ],
-                        ),
-                      ),
                     ),
-                    const SizedBox(height: 32),
 
-                    // Subscribe Button
-                    if (!isActive)
-                      ElevatedButton(
-                        onPressed: _isLoading ? null : _subscribe,
-                        child:
-                            _isLoading
-                                ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation(
-                                      Colors.white,
-                                    ),
-                                  ),
-                                )
-                                : Text(
-                                  isTrial
-                                      ? 'Upgrade to Premium'
-                                      : 'Renew Subscription',
-                                ),
+                  if (isTrial) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      'Your trial includes all premium features for 7 days.',
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.textSecondary,
                       ),
-
-                    if (isTrial) ...[
-                      const SizedBox(height: 16),
-                      Text(
-                        'Your trial includes all premium features for 7 days.',
-                        style: AppTextStyles.small.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                      textAlign: TextAlign.center,
+                    ),
                   ],
-                ),
+                ],
               ),
+            ),
     );
   }
 
@@ -247,6 +255,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 }
 
+// TODO: Re-enable when webview_flutter is added back (requires Xcode 15+)
+/*
 class PaymentWebView extends StatefulWidget {
   final String url;
   final String invoiceId;
@@ -314,3 +324,4 @@ class _PaymentWebViewState extends State<PaymentWebView> {
     );
   }
 }
+*/

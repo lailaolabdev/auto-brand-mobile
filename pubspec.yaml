@@ -30,8 +30,8 @@ dependencies:
   # Image Handling
   image_picker: ^1.1.2
   
-  # WebView
-  webview_flutter: ^4.9.0
+  # WebView (temporarily disabled due to Xcode 14.2 compatibility - re-enable when implementing payment screen)
+  # webview_flutter: ^4.7.0
   
   # Date/Time
   intl: ^0.19.0
@@ -55,13 +55,3 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
-
-fonts:
-  - family: Poppins
-    fonts:
-      - asset: assets/fonts/Poppins-Regular.ttf
-        weight: 400
-      - asset: assets/fonts/Poppins-Medium.ttf
-        weight: 500
-      - asset: assets/fonts/Poppins-SemiBold.ttf
-        weight: 600

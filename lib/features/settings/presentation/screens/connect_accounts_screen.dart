@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+// TODO: Re-enable when webview_flutter is added back (requires Xcode 15+)
+// import 'package:webview_flutter/webview_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
@@ -50,10 +51,9 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
       final response = await dio.get('/social/connections');
 
       setState(() {
-        _connections =
-            (response.data['connections'] as List)
-                .map((e) => e as Map<String, dynamic>)
-                .toList();
+        _connections = (response.data['connections'] as List)
+            .map((e) => e as Map<String, dynamic>)
+            .toList();
       });
     } catch (e) {
       if (mounted) {
@@ -78,14 +78,25 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
 
       if (!mounted) return;
 
+      // TODO: Re-enable when webview_flutter is added back
       // Navigate to WebView
-      final success = await Navigator.push<bool>(
+      /* final success = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (context) => OAuthWebView(url: authUrl, platform: platform),
         ),
-      );
+      ); */
 
+      // Temporary: Show message that WebView is not available
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'WebView temporarily disabled. Update Xcode to 15+ to enable.')),
+        );
+      }
+
+      const success = false; // Temporary
       if (success == true) {
         await _loadConnections();
         if (mounted) {
@@ -106,26 +117,25 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
   Future<void> _disconnect(String platform) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Disconnect ${platform.capitalize()}?'),
-            content: const Text(
-              'Posts will no longer be published to this platform.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                ),
-                child: const Text('Disconnect'),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: Text('Disconnect ${platform.capitalize()}?'),
+        content: const Text(
+          'Posts will no longer be published to this platform.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
           ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+            ),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true) return;
@@ -157,76 +167,73 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
         backgroundColor: AppColors.background,
         title: const Text('Connect Accounts'),
       ),
-      body:
-          _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    'Connect your social media accounts to publish posts automatically.',
-                    style: AppTextStyles.body.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Connect your social media accounts to publish posts automatically.',
+                  style: AppTextStyles.body.copyWith(
+                    color: AppColors.textSecondary,
                   ),
-                  const SizedBox(height: 24),
+                ),
+                const SizedBox(height: 24),
+                ..._platforms.map((platform) {
+                  final isConnected = _isConnected(platform['platform']);
 
-                  ..._platforms.map((platform) {
-                    final isConnected = _isConnected(platform['platform']);
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(16),
-                        leading: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: platform['color'],
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(platform['icon'], color: Colors.white),
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      leading: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: platform['color'],
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        title: Text(
-                          platform['name'],
-                          style: AppTextStyles.bodyMedium,
-                        ),
-                        subtitle: Text(
-                          isConnected ? 'Connected' : 'Not connected',
-                          style: AppTextStyles.small.copyWith(
-                            color:
-                                isConnected
-                                    ? AppColors.success
-                                    : AppColors.textSecondary,
-                          ),
-                        ),
-                        trailing:
-                            isConnected
-                                ? OutlinedButton(
-                                  onPressed:
-                                      () => _disconnect(platform['platform']),
-                                  style: OutlinedButton.styleFrom(
-                                    side: BorderSide(color: AppColors.error),
-                                  ),
-                                  child: Text(
-                                    'Disconnect',
-                                    style: TextStyle(color: AppColors.error),
-                                  ),
-                                )
-                                : ElevatedButton(
-                                  onPressed:
-                                      () => _connect(platform['platform']),
-                                  child: const Text('Connect'),
-                                ),
+                        child: Icon(platform['icon'], color: Colors.white),
                       ),
-                    );
-                  }),
-                ],
-              ),
+                      title: Text(
+                        platform['name'],
+                        style: AppTextStyles.bodyMedium,
+                      ),
+                      subtitle: Text(
+                        isConnected ? 'Connected' : 'Not connected',
+                        style: AppTextStyles.small.copyWith(
+                          color: isConnected
+                              ? AppColors.success
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                      trailing: isConnected
+                          ? OutlinedButton(
+                              onPressed: () =>
+                                  _disconnect(platform['platform']),
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: AppColors.error),
+                              ),
+                              child: Text(
+                                'Disconnect',
+                                style: TextStyle(color: AppColors.error),
+                              ),
+                            )
+                          : ElevatedButton(
+                              onPressed: () => _connect(platform['platform']),
+                              child: const Text('Connect'),
+                            ),
+                    ),
+                  );
+                }),
+              ],
+            ),
     );
   }
 }
 
+// TODO: Re-enable when webview_flutter is added back (requires Xcode 15+)
+/*
 class OAuthWebView extends StatefulWidget {
   final String url;
   final String platform;
@@ -268,6 +275,7 @@ class _OAuthWebViewState extends State<OAuthWebView> {
     );
   }
 }
+*/
 
 extension StringExtension on String {
   String capitalize() {
