@@ -1,0 +1,67 @@
+name: auto_brand_mobile
+description: "Digital Artisan - Automated brand social media presence"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.5.1
+  
+  # Navigation
+  go_router: ^14.2.7
+  
+  # Networking
+  dio: ^5.7.0
+  
+  # Storage
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.2
+  
+  # UI
+  google_fonts: ^6.2.1
+  cached_network_image: ^3.4.1
+  
+  # Image Handling
+  image_picker: ^1.1.2
+  
+  # WebView
+  webview_flutter: ^4.9.0
+  
+  # Date/Time
+  intl: ^0.19.0
+  table_calendar: ^3.1.2
+  
+  # Utils
+  pin_code_fields: ^8.0.1
+  country_code_picker: ^3.0.0
+  
+  # Icons
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  
+  assets:
+    - assets/images/
+    - assets/icons/
+
+fonts:
+  - family: Poppins
+    fonts:
+      - asset: assets/fonts/Poppins-Regular.ttf
+        weight: 400
+      - asset: assets/fonts/Poppins-Medium.ttf
+        weight: 500
+      - asset: assets/fonts/Poppins-SemiBold.ttf
+        weight: 600

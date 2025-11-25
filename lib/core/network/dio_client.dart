@@ -1,0 +1,150 @@
+import 'package:dio/dio.dart';
+import '../constants/app_constants.dart';
+import '../storage/secure_storage.dart';
+
+class DioClient {
+  static final DioClient _instance = DioClient._internal();
+  factory DioClient() => _instance;
+  DioClient._internal();
+
+  late final Dio dio;
+  final SecureStorage _storage = SecureStorage();
+
+  void init() {
+    dio = Dio(
+      BaseOptions(
+        baseUrl: AppConstants.apiBaseUrl,
+        connectTimeout: AppConstants.connectionTimeout,
+        receiveTimeout: AppConstants.receiveTimeout,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ),
+    );
+
+    // Add interceptors
+    dio.interceptors.add(_authInterceptor());
+    dio.interceptors.add(_loggingInterceptor());
+    dio.interceptors.add(_errorInterceptor());
+  }
+
+  // Auth Interceptor - Add JWT token to requests
+  Interceptor _authInterceptor() {
+    return InterceptorsWrapper(
+      onRequest: (options, handler) async {
+        // Skip adding token for auth endpoints
+        if (options.path.contains('/auth/')) {
+          return handler.next(options);
+        }
+
+        final token = await _storage.getAccessToken();
+        if (token != null && token.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $token';
+        }
+        return handler.next(options);
+      },
+      onError: (error, handler) async {
+        // Handle 401 Unauthorized - try to refresh token
+        if (error.response?.statusCode == 401) {
+          try {
+            final refreshToken = await _storage.getRefreshToken();
+            if (refreshToken != null) {
+              // Try to refresh token
+              final response = await dio.post(
+                '/auth/refresh-token',
+                data: {'refresh_token': refreshToken},
+              );
+
+              if (response.statusCode == 200) {
+                final newAccessToken = response.data['access_token'];
+                final newRefreshToken = response.data['refresh_token'];
+
+                await _storage.saveAccessToken(newAccessToken);
+                await _storage.saveRefreshToken(newRefreshToken);
+
+                // Retry the original request
+                error.requestOptions.headers['Authorization'] =
+                    'Bearer $newAccessToken';
+                return handler.resolve(await dio.fetch(error.requestOptions));
+              }
+            }
+          } catch (e) {
+            // Refresh failed, clear auth and return error
+            await _storage.clearAuth();
+          }
+        }
+        return handler.next(error);
+      },
+    );
+  }
+
+  // Logging Interceptor
+  Interceptor _loggingInterceptor() {
+    return InterceptorsWrapper(
+      onRequest: (options, handler) {
+        print('REQUEST[${options.method}] => PATH: ${options.path}');
+        return handler.next(options);
+      },
+      onResponse: (response, handler) {
+        print(
+          'RESPONSE[${response.statusCode}] => PATH: ${response.requestOptions.path}',
+        );
+        return handler.next(response);
+      },
+      onError: (error, handler) {
+        print(
+          'ERROR[${error.response?.statusCode}] => PATH: ${error.requestOptions.path}',
+        );
+        print('ERROR MESSAGE: ${error.message}');
+        return handler.next(error);
+      },
+    );
+  }
+
+  // Error Interceptor
+  Interceptor _errorInterceptor() {
+    return InterceptorsWrapper(
+      onError: (error, handler) {
+        String errorMessage = 'An error occurred';
+
+        if (error.type == DioExceptionType.connectionTimeout ||
+            error.type == DioExceptionType.receiveTimeout) {
+          errorMessage = 'Connection timeout. Please try again.';
+        } else if (error.type == DioExceptionType.connectionError) {
+          errorMessage = 'No internet connection';
+        } else if (error.response != null) {
+          switch (error.response?.statusCode) {
+            case 400:
+              errorMessage = error.response?.data['error'] ?? 'Bad request';
+              break;
+            case 401:
+              errorMessage = 'Unauthorized. Please login again.';
+              break;
+            case 403:
+              errorMessage = 'Access forbidden';
+              break;
+            case 404:
+              errorMessage = 'Resource not found';
+              break;
+            case 500:
+              errorMessage = 'Server error. Please try again later.';
+              break;
+            default:
+              errorMessage =
+                  error.response?.data['error'] ?? 'Something went wrong';
+          }
+        }
+
+        error = DioException(
+          requestOptions: error.requestOptions,
+          response: error.response,
+          type: error.type,
+          error: errorMessage,
+        );
+
+        return handler.next(error);
+      },
+    );
+  }
+}
