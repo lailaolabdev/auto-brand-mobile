@@ -121,12 +121,12 @@ class SuccessScreen extends StatelessWidget {
                 children: [
                   ElevatedButton(
                     onPressed: () => context.go('/home'),
-                    child: const Text('View Calendar →'),
+                    child: const Text('View Plans Dashboard →'),
                   ),
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: () => context.go('/content-planning/intro'),
-                    child: const Text('Plan More Content'),
+                    child: const Text('Create Another Plan'),
                   ),
                 ],
               ),

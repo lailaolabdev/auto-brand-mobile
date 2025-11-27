@@ -14,12 +14,13 @@
 2. [User](#user)
 3. [Brands](#brands)
 4. [Assets](#assets)
-5. [Posts](#posts)
-6. [Content Plans (AI Marketing Consultant)](#content-plans)
-7. [Social Connections](#social-connections)
-8. [Payments](#payments)
-9. [Error Codes](#error-codes)
-10. [Rate Limiting](#rate-limiting)
+5. [Products](#products)
+6. [Posts](#posts)
+7. [Content Plans (AI Marketing Consultant)](#content-plans)
+8. [Social Connections](#social-connections)
+9. [Payments](#payments)
+10. [Error Codes](#error-codes)
+11. [Rate Limiting](#rate-limiting)
 
 ---
 
@@ -799,6 +800,465 @@ if (response.status === 204) {
 
 ---
 
+## Products
+
+### 🛍️ Product Catalog Management
+
+Manage your brand's product catalog. All fields are **OPTIONAL** - add as much or as little information as you want. Perfect for brands that want to:
+- Quickly add products with just images
+- Create detailed product listings with prices
+- Let AI generate product-specific content
+
+**Key Features:**
+- ✅ All fields optional (name, price, description, images)
+- ✅ Fast product creation (just upload image if you want)
+- ✅ AI automatically uses products in content generation
+- ✅ Support for multiple currencies
+- ✅ Product categories and tags
+
+---
+
+### Create Product
+
+Add a new product to your brand's catalog.
+
+**Endpoint:** `POST /brands/:id/products`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "name": "Caramel Latte",
+  "description": "Our signature caramel latte made with premium espresso and real caramel",
+  "price": 4.50,
+  "currency": "USD",
+  "image_url": "https://s3.amazonaws.com/.../caramel-latte.jpg",
+  "images": [
+    "https://s3.amazonaws.com/.../latte-1.jpg",
+    "https://s3.amazonaws.com/.../latte-2.jpg"
+  ],
+  "category": "Beverages",
+  "sku": "LAT-CAR-001",
+  "status": "active",
+  "tags": ["coffee", "latte", "caramel", "hot-drinks"],
+  "metadata": {
+    "calories": "240",
+    "size": "16oz"
+  }
+}
+```
+
+**ALL Fields are Optional:**
+- `name` (string) - Product name (OPTIONAL)
+- `description` (string) - Product details (OPTIONAL)
+- `price` (number) - Product price (OPTIONAL)
+- `currency` (string) - Currency code: USD, LAK, THB, etc. (default: USD)
+- `image_url` (string) - Main product image URL (OPTIONAL)
+- `images` (array) - Additional product images (OPTIONAL)
+- `category` (string) - Product category (OPTIONAL)
+- `sku` (string) - Stock keeping unit (OPTIONAL)
+- `status` (string) - "active", "inactive", "draft" (default: active)
+- `tags` (array) - Tags for filtering (OPTIONAL)
+- `metadata` (object) - Custom data (OPTIONAL)
+
+**Minimal Example (just an image):**
+```json
+{
+  "image_url": "https://s3.amazonaws.com/.../product.jpg"
+}
+```
+
+**Response:** `201 Created` ✨ **RETURNS RESOURCE DIRECTLY**
+```json
+{
+  "id": "product-uuid",
+  "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Caramel Latte",
+  "description": "Our signature caramel latte...",
+  "price": 4.50,
+  "currency": "USD",
+  "image_url": "https://s3.amazonaws.com/.../caramel-latte.jpg",
+  "images": ["https://s3.amazonaws.com/.../latte-1.jpg"],
+  "category": "Beverages",
+  "sku": "LAT-CAR-001",
+  "status": "active",
+  "tags": ["coffee", "latte", "caramel"],
+  "metadata": {"calories": "240"},
+  "created_at": "2025-11-27T14:40:00Z",
+  "updated_at": "2025-11-27T14:40:00Z"
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/brands/current/products', {
+  method: 'POST',
+  body: JSON.stringify({ 
+    name: 'Caramel Latte',
+    price: 4.50
+  })
+});
+const product = await response.json();
+console.log(product.id); // ✅ Direct access to ID!
+```
+
+**Use Cases:**
+1. **Quick Add** - Just upload image for fast promotion
+2. **Full Details** - Add complete product information
+3. **E-commerce** - Include prices for promotional content
+4. **AI Content** - Products automatically used in post generation
+
+**Errors:**
+- `400` - Invalid brand ID or request body
+- `401` - Unauthorized
+- `404` - Brand not found
+- `500` - Failed to create product
+
+---
+
+### List Products
+
+Get all products for a brand.
+
+**Endpoint:** `GET /brands/:id/products`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Query Parameters:**
+- `status` (optional) - Filter by status: "active", "inactive", "draft"
+- `category` (optional) - Filter by category
+
+**Examples:**
+```bash
+# Get all products for current brand
+GET /brands/current/products
+
+# Get only active products
+GET /brands/current/products?status=active
+
+# Get products by category
+GET /brands/current/products?category=Beverages
+```
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK` ✨ **USES "data" KEY**
+```json
+{
+  "data": [
+    {
+      "id": "product-uuid-1",
+      "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+      "name": "Caramel Latte",
+      "description": "Our signature caramel latte...",
+      "price": 4.50,
+      "currency": "USD",
+      "image_url": "https://s3.amazonaws.com/.../latte.jpg",
+      "category": "Beverages",
+      "status": "active",
+      "created_at": "2025-11-27T14:40:00Z"
+    },
+    {
+      "id": "product-uuid-2",
+      "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+      "name": "Chocolate Muffin",
+      "price": 3.00,
+      "currency": "USD",
+      "image_url": "https://s3.amazonaws.com/.../muffin.jpg",
+      "category": "Bakery",
+      "status": "active",
+      "created_at": "2025-11-27T14:45:00Z"
+    }
+  ],
+  "count": 2
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/brands/current/products');
+const { data, count } = await response.json();
+console.log(`Found ${count} products`);
+data.forEach(product => {
+  if (product.price) {
+    console.log(`${product.name}: $${product.price}`);
+  }
+});
+```
+
+**Errors:**
+- `400` - Invalid brand ID
+- `401` - Unauthorized
+- `404` - Brand not found
+- `500` - Failed to fetch products
+
+---
+
+### Get Product
+
+Get details of a specific product.
+
+**Endpoint:** `GET /products/:product_id`
+
+**Parameters:**
+- `:product_id` - Product UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK` ✨ **RETURNS RESOURCE DIRECTLY**
+```json
+{
+  "id": "product-uuid",
+  "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Caramel Latte",
+  "description": "Our signature caramel latte made with premium espresso and real caramel",
+  "price": 4.50,
+  "currency": "USD",
+  "image_url": "https://s3.amazonaws.com/.../latte.jpg",
+  "images": ["https://s3.amazonaws.com/.../latte-1.jpg"],
+  "category": "Beverages",
+  "sku": "LAT-CAR-001",
+  "status": "active",
+  "tags": ["coffee", "latte", "caramel"],
+  "metadata": {"calories": "240"},
+  "created_at": "2025-11-27T14:40:00Z",
+  "updated_at": "2025-11-27T14:40:00Z",
+  "brand": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "name": "My Coffee Shop"
+  }
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/products/${productId}`);
+const product = await response.json();
+console.log(product.name, product.price);
+```
+
+**Errors:**
+- `400` - Invalid product ID
+- `401` - Unauthorized
+- `403` - Access denied (not your brand's product)
+- `404` - Product not found
+- `500` - Internal error
+
+---
+
+### Update Product
+
+Update an existing product.
+
+**Endpoint:** `PUT /products/:product_id`
+
+**Parameters:**
+- `:product_id` - Product UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "name": "Caramel Latte Supreme",
+  "price": 5.00,
+  "description": "Updated description",
+  "status": "active"
+}
+```
+
+**All fields are optional** - only include fields you want to update.
+
+**Response:** `200 OK` ✨ **RETURNS RESOURCE DIRECTLY**
+```json
+{
+  "id": "product-uuid",
+  "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Caramel Latte Supreme",
+  "description": "Updated description",
+  "price": 5.00,
+  "currency": "USD",
+  "image_url": "https://s3.amazonaws.com/.../latte.jpg",
+  "category": "Beverages",
+  "status": "active",
+  "created_at": "2025-11-27T14:40:00Z",
+  "updated_at": "2025-11-27T15:00:00Z"
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/products/${productId}`, {
+  method: 'PUT',
+  body: JSON.stringify({ price: 5.00 })
+});
+const product = await response.json();
+console.log(product.updated_at); // ✅ See latest timestamp
+```
+
+**Errors:**
+- `400` - Invalid product ID or request body
+- `401` - Unauthorized
+- `403` - Access denied
+- `404` - Product not found
+- `500` - Failed to update product
+
+---
+
+### Delete Product
+
+Delete a product from the catalog.
+
+**Endpoint:** `DELETE /products/:product_id`
+
+**Parameters:**
+- `:product_id` - Product UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `204 No Content` ✨ **NO BODY (REST STANDARD)**
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/products/${productId}`, {
+  method: 'DELETE'
+});
+if (response.status === 204) {
+  console.log('✅ Product deleted successfully');
+}
+```
+
+**Behavior:**
+- Product is permanently deleted
+- AI will no longer reference this product in content generation
+- Does not affect existing posts that mention the product
+
+**Errors:**
+- `400` - Invalid product ID
+- `401` - Unauthorized
+- `403` - Access denied
+- `404` - Product not found
+- `500` - Failed to delete product
+
+---
+
+### 🤖 AI Integration with Products
+
+When you have products in your catalog:
+
+1. **Automatic Product Mentions**
+   - AI automatically references products in captions
+   - Product names and prices are naturally incorporated
+   - Especially effective for "product_highlights" theme
+
+2. **Smart Product Selection**
+   - AI selects relevant products based on content theme
+   - Rotates products to give each one exposure
+   - Considers product status (only uses "active" products)
+
+3. **Price Integration**
+   - Promotional posts can include pricing
+   - AI formats prices based on currency
+   - Works well for sales and special offers
+
+4. **Example Generated Content**
+
+**Without Products:**
+```
+"Start your day right with our amazing coffee! ☕
+Perfect for coffee lovers everywhere.
+#Coffee #MorningCoffee"
+```
+
+**With Products (Caramel Latte - $4.50):**
+```
+"Try our Caramel Latte for just $4.50! ☕✨
+Made with premium espresso and real caramel.
+Your perfect morning pick-me-up!
+#CaramelLatte #CoffeeLovers #MorningCoffee"
+```
+
+---
+
+### Real-World Product Examples
+
+**Example 1: Coffee Shop (Full Details)**
+```json
+{
+  "name": "Caramel Latte",
+  "description": "Premium espresso with caramel syrup",
+  "price": 4.50,
+  "currency": "USD",
+  "image_url": "https://...",
+  "category": "Beverages",
+  "tags": ["coffee", "latte", "caramel"]
+}
+```
+
+**Example 2: Restaurant (Quick Add)**
+```json
+{
+  "image_url": "https://.../new-dish.jpg",
+  "name": "Special of the Day"
+}
+```
+
+**Example 3: Retail (E-commerce Ready)**
+```json
+{
+  "name": "Summer Dress",
+  "description": "Floral print, 100% cotton",
+  "price": 89.99,
+  "currency": "USD",
+  "image_url": "https://.../dress-front.jpg",
+  "images": [
+    "https://.../dress-back.jpg",
+    "https://.../dress-detail.jpg"
+  ],
+  "category": "Women's Clothing",
+  "sku": "DRESS-SUM-001",
+  "tags": ["summer", "dress", "floral", "cotton"],
+  "metadata": {
+    "sizes": ["XS", "S", "M", "L", "XL"],
+    "colors": ["Blue", "Pink", "Yellow"]
+  }
+}
+```
+
+**Example 4: Service Business (No Price)**
+```json
+{
+  "name": "Hair Cut & Style",
+  "description": "Professional haircut with styling",
+  "image_url": "https://.../haircut.jpg",
+  "category": "Services"
+}
+```
+
+---
+
 ## Posts
 
 ### List Posts
@@ -809,8 +1269,9 @@ Get all posts for authenticated user.
 
 **Query Parameters:**
 - `brand_id` (optional) - Filter by brand UUID
-- `status` (optional) - Filter by status: "draft", "approved", "posted", "failed"
+- `status` (optional) - Filter by status: "draft", "approved", "posted", "failed", "paused"
 - `platform` (optional) - Filter by platform: "facebook", "instagram", "tiktok"
+- `content_plan_id` (optional) - Filter by content plan UUID ⭐ **NEW**
 
 **Examples:**
 ```bash
@@ -825,6 +1286,9 @@ GET /posts?brand_id=550e8400-e29b-41d4-a716-446655440000
 
 # Get approved Facebook posts
 GET /posts?status=approved&platform=facebook
+
+# ⭐ NEW: Get all posts from a specific content plan
+GET /posts?content_plan_id=plan-uuid
 ```
 
 **Headers:**
@@ -1193,6 +1657,131 @@ if (response.status === 204) {
 
 ---
 
+### Bulk Approve Posts ⭐ **NEW**
+
+Approve multiple posts at once.
+
+**Endpoint:** `POST /posts/bulk-approve`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "post_ids": [
+    "post-uuid-1",
+    "post-uuid-2",
+    "post-uuid-3"
+  ]
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "success": ["post-uuid-1", "post-uuid-3"],
+  "failed": ["post-uuid-2"],
+  "total": 3,
+  "approved": 2
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/posts/bulk-approve', {
+  method: 'POST',
+  body: JSON.stringify({
+    post_ids: selectedPostIds
+  })
+});
+const result = await response.json();
+console.log(`✅ Approved ${result.approved}/${result.total} posts`);
+```
+
+**Behavior:**
+- Only draft posts can be approved
+- Posts are approved individually
+- Failed posts are reported in response
+- Partial success is allowed (some succeed, some fail)
+
+**Common Failure Reasons:**
+- Post not found
+- Access denied (not your post)
+- Post not in draft status
+- Invalid UUID format
+
+**Errors:**
+- `400` - Invalid request body or empty post_ids
+- `401` - Unauthorized
+
+---
+
+### Bulk Delete Posts ⭐ **NEW**
+
+Delete multiple posts at once.
+
+**Endpoint:** `POST /posts/bulk-delete`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "post_ids": [
+    "post-uuid-1",
+    "post-uuid-2",
+    "post-uuid-3"
+  ]
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "success": ["post-uuid-1", "post-uuid-2", "post-uuid-3"],
+  "failed": [],
+  "total": 3,
+  "deleted": 3
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/posts/bulk-delete', {
+  method: 'POST',
+  body: JSON.stringify({
+    post_ids: selectedPostIds
+  })
+});
+const result = await response.json();
+console.log(`✅ Deleted ${result.deleted}/${result.total} posts`);
+if (result.failed.length > 0) {
+  console.log(`⚠️ Failed to delete: ${result.failed.join(', ')}`);
+}
+```
+
+**Behavior:**
+- Posts can be deleted in any status
+- Posts are deleted individually
+- Failed deletions are reported in response
+- Partial success is allowed
+
+**Warning:** Bulk deletion is permanent and cannot be undone!
+
+**Errors:**
+- `400` - Invalid request body or empty post_ids
+- `401` - Unauthorized
+
+---
+
 ## Content Plans
 
 ### 🎨 AI-Powered Marketing Consultant
@@ -1540,6 +2129,249 @@ data.forEach(post => {
 - `401` - Unauthorized
 - `404` - Plan not found
 - `500` - Failed to fetch posts
+
+---
+
+### Update Content Plan ⭐ **NEW**
+
+Update metadata for an existing content plan.
+
+**Endpoint:** `PUT /content-plans/:plan_id`
+
+**Parameters:**
+- `:plan_id` - Plan UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "name": "Holiday Campaign 2025",
+  "target_audience": "Updated target audience",
+  "goals": ["drive_sales", "increase_engagement"],
+  "content_themes": ["promotional", "holiday_specials"]
+}
+```
+
+**All fields are optional** - only include fields you want to update.
+
+**Response:** `200 OK` ✨ **RETURNS RESOURCE DIRECTLY**
+```json
+{
+  "id": "plan-uuid",
+  "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Holiday Campaign 2025",
+  "goals": ["drive_sales", "increase_engagement"],
+  "content_themes": ["promotional", "holiday_specials"],
+  "target_audience": "Updated target audience",
+  "duration": "1_month",
+  "posts_count": 30,
+  "status": "completed",
+  "created_at": "2025-11-27T14:40:00Z",
+  "updated_at": "2025-11-27T15:00:00Z"
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/content-plans/${planId}`, {
+  method: 'PUT',
+  body: JSON.stringify({ name: 'Holiday Campaign 2025' })
+});
+const plan = await response.json();
+console.log(plan.updated_at); // ✅ See latest timestamp
+```
+
+**Use Cases:**
+- Add custom name to organize plans
+- Update target audience description
+- Modify goals or themes for reference
+
+**Note:** This updates plan metadata only, not the generated posts.
+
+**Errors:**
+- `400` - Invalid plan ID or no fields to update
+- `401` - Unauthorized
+- `404` - Plan not found
+- `500` - Failed to update plan
+
+---
+
+### Pause Content Plan ⭐ **NEW**
+
+Pause a content plan and its posts.
+
+**Endpoint:** `PATCH /content-plans/:plan_id/pause`
+
+**Parameters:**
+- `:plan_id` - Plan UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Plan paused successfully",
+  "plan_id": "plan-uuid",
+  "posts_affected": 25
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/content-plans/${planId}/pause`, {
+  method: 'PATCH'
+});
+const result = await response.json();
+console.log(`✅ Paused plan - ${result.posts_affected} posts affected`);
+```
+
+**Behavior:**
+- Plan status changes to "paused"
+- All draft and approved posts change to "paused" status
+- Paused posts will not be published automatically
+- Posted posts are not affected
+
+**Use Cases:**
+- Temporarily stop content campaign
+- Hold posts for review
+- Adjust strategy before continuing
+
+**Errors:**
+- `400` - Invalid plan ID
+- `401` - Unauthorized
+- `404` - Plan not found
+- `500` - Failed to pause plan
+
+---
+
+### Resume Content Plan ⭐ **NEW**
+
+Resume a paused content plan.
+
+**Endpoint:** `PATCH /content-plans/:plan_id/resume`
+
+**Parameters:**
+- `:plan_id` - Plan UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Plan resumed successfully",
+  "plan_id": "plan-uuid",
+  "posts_affected": 25
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/content-plans/${planId}/resume`, {
+  method: 'PATCH'
+});
+const result = await response.json();
+console.log(`✅ Resumed plan - ${result.posts_affected} posts back to draft`);
+```
+
+**Behavior:**
+- Plan status changes to "completed"
+- All paused posts change back to "draft" status
+- Posts can now be approved and published
+- Schedule times remain unchanged
+
+**Use Cases:**
+- Continue paused campaign
+- Resume after strategy adjustment
+- Restart content flow
+
+**Errors:**
+- `400` - Invalid plan ID
+- `401` - Unauthorized
+- `404` - Plan not found
+- `500` - Failed to resume plan
+
+---
+
+### Duplicate Content Plan ⭐ **NEW**
+
+Create a copy of an existing content plan with all posts.
+
+**Endpoint:** `POST /content-plans/:plan_id/duplicate`
+
+**Parameters:**
+- `:plan_id` - Plan UUID to duplicate
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `201 Created`
+```json
+{
+  "message": "Plan duplicated successfully",
+  "original_plan_id": "plan-uuid-1",
+  "new_plan_id": "plan-uuid-2",
+  "posts_duplicated": 30,
+  "new_plan": {
+    "id": "plan-uuid-2",
+    "brand_id": "550e8400-e29b-41d4-a716-446655440000",
+    "goals": ["increase_awareness", "drive_sales"],
+    "content_themes": ["product_highlights", "tips"],
+    "duration": "1_month",
+    "posts_count": 30,
+    "start_date": "2025-12-01T00:00:00Z",
+    "end_date": "2025-12-31T23:59:59Z",
+    "status": "completed",
+    "created_at": "2025-11-27T15:30:00Z"
+  }
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/content-plans/${planId}/duplicate`, {
+  method: 'POST'
+});
+const result = await response.json();
+console.log(`✅ Duplicated plan: ${result.new_plan_id}`);
+console.log(`📝 ${result.posts_duplicated} posts created`);
+```
+
+**Behavior:**
+- Creates exact copy of plan with new UUID
+- Copies all posts with new UUIDs
+- New posts start as "draft" status
+- Scheduled times are adjusted based on new start date
+- New plan starts immediately (today)
+- Duration remains the same as original
+
+**Time Adjustment Example:**
+- Original plan: Start Nov 1, post scheduled Nov 5 (4 days after start)
+- Duplicated plan: Start Dec 1, same post scheduled Dec 5 (4 days after start)
+
+**Use Cases:**
+- Repeat successful campaigns
+- Create template from existing plan
+- Test variations of content strategy
+- Run same campaign for different time periods
+
+**Errors:**
+- `400` - Invalid plan ID
+- `401` - Unauthorized
+- `404` - Plan not found
+- `500` - Failed to duplicate plan
 
 ---
 
@@ -2239,14 +3071,34 @@ curl -X POST http://localhost:8080/api/v1/posts \
 # Response: { "id": "post-uuid", "caption": "...", "status": "draft" }
 # ✅ ID is directly accessible!
 
-# 9. Delete a post (204 No Content)
-curl -X DELETE http://localhost:8080/api/v1/posts/POST_ID \
+# 9. 🛍️ NEW! Add a product to catalog
+curl -X POST http://localhost:8080/api/v1/brands/current/products \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Caramel Latte",
+    "price": 4.50,
+    "currency": "USD",
+    "image_url": "https://example.com/latte.jpg"
+  }'
+
+# Response: { "id": "product-uuid", "name": "Caramel Latte", "price": 4.50 }
+# ✅ ID is directly accessible!
+
+# 10. List products
+curl http://localhost:8080/api/v1/brands/current/products \
+  -H "Authorization: Bearer $TOKEN"
+
+# Response: { "data": [...], "count": 5 }
+
+# 11. Delete a product (204 No Content)
+curl -X DELETE http://localhost:8080/api/v1/products/PRODUCT_ID \
   -H "Authorization: Bearer $TOKEN"
 
 # Response: 204 No Content (empty body)
 # ✅ Check status code only!
 
-# 10. 🎨 NEW! Create AI-powered content plan (generates 30 posts!)
+# 12. 🎨 Create AI-powered content plan (AI uses your products!)
 curl -X POST http://localhost:8080/api/v1/brands/current/content-plan \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -2261,13 +3113,41 @@ curl -X POST http://localhost:8080/api/v1/brands/current/content-plan \
 
 # Response: Plan with 30 AI-generated posts!
 # { "id": "plan-uuid", "posts_generated": 30, "status": "completed" }
+# AI automatically includes your products in captions!
 
-# 11. Get all generated posts
+# 13. Get all generated posts
 curl http://localhost:8080/api/v1/content-plans/PLAN_ID/posts \
   -H "Authorization: Bearer $TOKEN"
 
 # Response: { "data": [...30 posts], "count": 30 }
-# All posts have AI-generated captions and are scheduled!
+# All posts have AI-generated captions with product details!
+
+# 14. ⭐ NEW! Filter posts by content plan
+curl "http://localhost:8080/api/v1/posts?content_plan_id=PLAN_ID" \
+  -H "Authorization: Bearer $TOKEN"
+
+# Response: Only posts from that specific plan
+
+# 15. ⭐ NEW! Bulk approve multiple posts
+curl -X POST http://localhost:8080/api/v1/posts/bulk-approve \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"post_ids": ["post-1", "post-2", "post-3"]}'
+
+# Response: { "success": [...], "failed": [...], "total": 3, "approved": 2 }
+
+# 16. ⭐ NEW! Pause a content plan
+curl -X PATCH http://localhost:8080/api/v1/content-plans/PLAN_ID/pause \
+  -H "Authorization: Bearer $TOKEN"
+
+# Response: { "message": "Plan paused", "posts_affected": 25 }
+
+# 17. ⭐ NEW! Duplicate a successful plan
+curl -X POST http://localhost:8080/api/v1/content-plans/PLAN_ID/duplicate \
+  -H "Authorization: Bearer $TOKEN"
+
+# Response: { "new_plan_id": "new-uuid", "posts_duplicated": 30 }
+# Creates exact copy with new schedule!
 ```
 
 ### Frontend Integration Examples
@@ -2338,6 +3218,59 @@ const createPost = async (postData) => {
 
 ## 📝 Changelog
 
+### ✨ Version 2.3.0 - Advanced Plan & Post Management
+
+**NEW FEATURES: Plan & Post Operations**
+- 📝 Update plan metadata (name, audience, goals, themes)
+- ⏸️ Pause/Resume content plans
+- 📋 Duplicate existing plans (with posts!)
+- ✅ Bulk approve multiple posts at once
+- 🗑️ Bulk delete multiple posts at once
+- 🔍 Filter posts by content plan ID
+
+**New Endpoints:**
+- `PUT /content-plans/:plan_id` - Update plan metadata
+- `PATCH /content-plans/:plan_id/pause` - Pause plan
+- `PATCH /content-plans/:plan_id/resume` - Resume plan
+- `POST /content-plans/:plan_id/duplicate` - Duplicate plan
+- `POST /posts/bulk-approve` - Bulk approve posts
+- `POST /posts/bulk-delete` - Bulk delete posts
+- `GET /posts?content_plan_id=uuid` - Filter posts by plan
+
+**Use Cases:**
+- Name and organize your content plans
+- Pause campaigns temporarily
+- Duplicate successful campaigns
+- Manage posts in bulk for efficiency
+- Filter and review plan-specific posts
+
+---
+
+### ✨ Version 2.2.0 - Product Catalog Management
+
+**NEW FEATURE: Product Management**
+- 🛍️ Complete product catalog management
+- ✅ All fields optional (add just image or full details)
+- 🤖 AI automatically uses products in content generation
+- 💰 Price integration for promotional posts
+- 🏷️ Categories, tags, and custom metadata
+- 🌍 Multi-currency support (USD, LAK, THB, etc.)
+
+**New Endpoints:**
+- `POST /brands/:id/products` - Create product
+- `GET /brands/:id/products` - List products for brand
+- `GET /products/:product_id` - Get product details
+- `PUT /products/:product_id` - Update product
+- `DELETE /products/:product_id` - Delete product
+
+**AI Integration:**
+- Products are automatically included in AI-generated content
+- Product names, descriptions, and prices are naturally incorporated
+- Perfect for "product_highlights" content theme
+- Smart product selection based on theme and context
+
+---
+
 ### ✨ Version 2.1.0 - AI Marketing Consultant
 
 **NEW FEATURE: Content Plans**
@@ -2398,6 +3331,6 @@ const createPost = async (postData) => {
 ---
 
 **Last Updated:** 2025-11-27  
-**Version:** 2.1.0 - AI Marketing Consultant  
+**Version:** 2.3.0 - Advanced Plan & Post Management  
 **Follows:** Stripe, GitHub, Shopify patterns  
-**NEW:** AI-powered content planning with bulk post generation 🎨
+**NEW:** Bulk operations, plan pause/resume/duplicate, product catalog 🎯📋🛍️

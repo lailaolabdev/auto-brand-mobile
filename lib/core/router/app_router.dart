@@ -4,6 +4,9 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../../features/brand/presentation/screens/brand_info_screen.dart';
 import '../../features/brand/presentation/screens/upload_assets_screen.dart';
+import '../../features/plans/presentation/screens/plans_dashboard_screen.dart';
+import '../../features/plans/presentation/screens/plan_detail_screen.dart';
+import '../../features/plans/data/models/content_plan_model.dart';
 import '../../features/calendar/presentation/screens/calendar_screen.dart';
 import '../../features/assets/presentation/screens/assets_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
@@ -172,6 +175,10 @@ class AppRouter {
         routes: [
           GoRoute(
             path: '/home',
+            builder: (context, state) => const PlansDashboardScreen(),
+          ),
+          GoRoute(
+            path: '/calendar',
             builder: (context, state) => const CalendarScreen(),
           ),
           GoRoute(
@@ -179,10 +186,25 @@ class AppRouter {
             builder: (context, state) => const AssetsScreen(),
           ),
           GoRoute(
-            path: '/settings',
+            path: '/more',
             builder: (context, state) => const SettingsScreen(),
           ),
         ],
+      ),
+
+      // Plan Detail Route
+      GoRoute(
+        path: '/plans/:id',
+        builder: (context, state) {
+          final extra = state.extra as ContentPlanModel?;
+          if (extra == null) {
+            // Fallback if no extra data provided
+            return const Scaffold(
+              body: Center(child: Text('Plan not found')),
+            );
+          }
+          return PlanDetailScreen(plan: extra);
+        },
       ),
 
       // Detail Routes
@@ -217,10 +239,13 @@ class _MainScaffoldState extends State<MainScaffold> {
         context.go('/home');
         break;
       case 1:
-        context.go('/assets');
+        context.go('/calendar');
         break;
       case 2:
-        context.go('/settings');
+        context.go('/assets');
+        break;
+      case 3:
+        context.go('/more');
         break;
     }
   }
@@ -230,10 +255,12 @@ class _MainScaffoldState extends State<MainScaffold> {
     final path = GoRouterState.of(context).uri.path;
     if (path == '/home') {
       _currentIndex = 0;
-    } else if (path == '/assets') {
+    } else if (path == '/calendar') {
       _currentIndex = 1;
-    } else if (path == '/settings') {
+    } else if (path == '/assets') {
       _currentIndex = 2;
+    } else if (path == '/more') {
+      _currentIndex = 3;
     }
 
     return Scaffold(
@@ -241,15 +268,27 @@ class _MainScaffoldState extends State<MainScaffold> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: _onTap,
+        type: BottomNavigationBarType.fixed,
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today),
+            icon: Icon(Icons.dashboard_outlined),
+            activeIcon: Icon(Icons.dashboard),
+            label: 'Plans',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.calendar_today_outlined),
+            activeIcon: Icon(Icons.calendar_today),
             label: 'Calendar',
           ),
-          BottomNavigationBarItem(icon: Icon(Icons.image), label: 'Assets'),
           BottomNavigationBarItem(
-            icon: Icon(Icons.settings),
-            label: 'Settings',
+            icon: Icon(Icons.photo_library_outlined),
+            activeIcon: Icon(Icons.photo_library),
+            label: 'Assets',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.more_horiz),
+            activeIcon: Icon(Icons.more_horiz),
+            label: 'More',
           ),
         ],
       ),

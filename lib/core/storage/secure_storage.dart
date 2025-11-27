@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/app_constants.dart';
 
@@ -72,6 +73,62 @@ class SecureStorage {
     await _storage.delete(key: AppConstants.keyAccessToken);
     await _storage.delete(key: AppConstants.keyRefreshToken);
     await _storage.delete(key: AppConstants.keyUserId);
+  }
+
+  // Content Plans (Workaround until backend implements /content-plans endpoint)
+  Future<void> savePlan(String planId, Map<String, dynamic> planData) async {
+    final key = 'plan_$planId';
+    await _storage.write(key: key, value: jsonEncode(planData));
+    
+    // Update plans list
+    final plansListJson = await _storage.read(key: 'plans_list');
+    List<String> plansList = [];
+    if (plansListJson != null) {
+      plansList = List<String>.from(jsonDecode(plansListJson));
+    }
+    if (!plansList.contains(planId)) {
+      plansList.add(planId);
+      await _storage.write(key: 'plans_list', value: jsonEncode(plansList));
+    }
+  }
+
+  Future<Map<String, dynamic>?> getPlan(String planId) async {
+    final key = 'plan_$planId';
+    final planJson = await _storage.read(key: key);
+    if (planJson != null) {
+      return jsonDecode(planJson);
+    }
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> getAllPlans() async {
+    final plansListJson = await _storage.read(key: 'plans_list');
+    if (plansListJson == null) return [];
+    
+    final plansList = List<String>.from(jsonDecode(plansListJson));
+    final plans = <Map<String, dynamic>>[];
+    
+    for (final planId in plansList) {
+      final plan = await getPlan(planId);
+      if (plan != null) {
+        plans.add(plan);
+      }
+    }
+    
+    return plans;
+  }
+
+  Future<void> deletePlan(String planId) async {
+    final key = 'plan_$planId';
+    await _storage.delete(key: key);
+    
+    // Update plans list
+    final plansListJson = await _storage.read(key: 'plans_list');
+    if (plansListJson != null) {
+      List<String> plansList = List<String>.from(jsonDecode(plansListJson));
+      plansList.remove(planId);
+      await _storage.write(key: 'plans_list', value: jsonEncode(plansList));
+    }
   }
 }
 

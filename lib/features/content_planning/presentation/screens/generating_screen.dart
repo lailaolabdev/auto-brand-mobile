@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
@@ -30,32 +32,32 @@ class GeneratingScreen extends StatefulWidget {
 
 class _GeneratingScreenState extends State<GeneratingScreen> {
   double _progress = 0.0;
-  String _currentStatus = 'Analyzing your brand...';
+  String _currentStatus = 'Starting AI generation...';
+  int _postsGenerated = 0;
+  int _totalPosts = 0;
+  String? _planId;
+  Timer? _pollingTimer;
+  bool _isPolling = false;
 
   @override
   void initState() {
     super.initState();
-    _generateContent();
+    _totalPosts = widget.package.postsCount;
+    _startGeneration();
   }
 
-  Future<void> _generateContent() async {
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Start the content generation process
+  Future<void> _startGeneration() async {
     try {
-      // Simulate progress stages
-      await _updateProgress(0.2, 'Analyzing your brand...');
-      await Future.delayed(const Duration(seconds: 1));
+      await _updateProgress(0.05, 'Preparing your content plan...');
 
-      await _updateProgress(0.4, 'Creating content themes...');
-      await Future.delayed(const Duration(seconds: 1));
-
-      await _updateProgress(0.6, 'Writing captions...');
-      await Future.delayed(const Duration(seconds: 1));
-
-      await _updateProgress(0.8, 'Selecting images...');
-      await Future.delayed(const Duration(seconds: 1));
-
-      await _updateProgress(0.9, 'Scheduling posts...');
-
-      // Call API
+      // Get brand ID
       final storage = SecureStorage();
       final brandId = await storage.getCurrentBrandId();
 
@@ -63,6 +65,7 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
         throw Exception('Brand ID not found');
       }
 
+      // Prepare request
       final contentPlan = ContentPlan(
         goals: widget.goals,
         themes: widget.themes,
@@ -72,44 +75,208 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
         postsCount: widget.package.postsCount,
       );
 
+      await _updateProgress(0.1, 'Submitting to AI...');
+
+      // POST /content-plan (now returns immediately with 202)
       final dio = DioClient().dio;
       final response = await dio.post(
         '/brands/$brandId/content-plan',
         data: contentPlan.toJson(),
       );
 
-      // Log response for debugging
-      print('Content Plan Response: ${response.data}');
+      // Handle async response (202 Accepted)
+      print('Content Plan Queued: ${response.data}');
 
-      await _updateProgress(1.0, 'Complete!');
-      await Future.delayed(const Duration(milliseconds: 500));
+      if (response.statusCode == 202 || response.statusCode == 200) {
+        // Extract plan ID
+        final responseData = Map<String, dynamic>.from(response.data);
+        _planId = responseData['id'] as String?;
 
-      if (mounted) {
-        // Navigate to success screen
-        context.go(
-          '/content-planning/success',
-          extra: {
-            'postsGenerated': widget.package.postsCount,
-            'packageName': widget.package.name,
-          },
-        );
+        if (_planId == null) {
+          throw Exception('Plan ID not received from server');
+        }
+
+        // Start polling for status
+        await _updateProgress(0.15, 'AI is preparing to generate...');
+        _startPolling(brandId, _planId!);
+      } else {
+        throw Exception('Unexpected response: ${response.statusCode}');
       }
     } catch (e) {
-      // Log technical details
-      print('ERROR - Content Generation Failed: $e');
+      _handleError(e);
+    }
+  }
 
+  /// Start polling for generation status
+  void _startPolling(String brandId, String planId) {
+    if (_isPolling) return;
+
+    _isPolling = true;
+
+    // Poll immediately first time
+    _checkStatus(brandId, planId);
+
+    // Then poll every 2 seconds
+    _pollingTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _checkStatus(brandId, planId),
+    );
+  }
+
+  /// Check generation status
+  Future<void> _checkStatus(String brandId, String planId) async {
+    if (!mounted || !_isPolling) return;
+
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get(
+        '/brands/$brandId/content-plan/$planId',
+        options: Options(
+          receiveTimeout:
+              const Duration(seconds: 10), // Short timeout for polling
+        ),
+      );
+
+      final data = Map<String, dynamic>.from(response.data);
+      final status = data['status'] as String?;
+      final postsGenerated = data['posts_generated'] as int? ?? 0;
+      final postsCount = data['posts_count'] as int? ?? _totalPosts;
+      final progressPct = data['progress_percentage'] as int? ?? 0;
+
+      print(
+          'Status Poll: $status, Progress: $postsGenerated/$postsCount ($progressPct%)');
+
+      if (!mounted) return;
+
+      setState(() {
+        _postsGenerated = postsGenerated;
+        _totalPosts = postsCount;
+      });
+
+      // Handle different statuses
+      switch (status) {
+        case 'queued':
+          await _updateProgress(
+            0.2,
+            'Your plan is queued...\nWaiting for AI to start',
+          );
+          break;
+
+        case 'generating':
+          // Calculate progress (20% - 95% range for generation)
+          final genProgress = 0.2 + (progressPct / 100 * 0.75);
+          final currentTheme = data['current_theme'] as String? ?? '';
+          final themeName = _formatThemeName(currentTheme);
+
+          await _updateProgress(
+            genProgress,
+            'Generating post $postsGenerated/$postsCount ($progressPct%)\n${themeName.isNotEmpty ? "Theme: $themeName" : ""}',
+          );
+          break;
+
+        case 'completed':
+          await _handleSuccess(data);
+          break;
+
+        case 'failed':
+          final errorMsg = data['error_message'] as String? ??
+              'Generation failed unexpectedly';
+          throw Exception(errorMsg);
+
+        default:
+          print('Unknown status: $status');
+      }
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.receiveTimeout) {
+        // Timeout during polling is OK, will retry
+        print('Polling timeout, will retry...');
+      } else {
+        _handleError(e);
+      }
+    } catch (e) {
+      _handleError(e);
+    }
+  }
+
+  /// Handle successful completion
+  Future<void> _handleSuccess(Map<String, dynamic> planData) async {
+    // Stop polling
+    _pollingTimer?.cancel();
+    _isPolling = false;
+
+    await _updateProgress(1.0, 'Complete! 🎉');
+
+    // Save plan to storage
+    final storage = SecureStorage();
+    final fullPlanData = <String, dynamic>{
+      ...planData,
+      'goals': widget.goals,
+      'content_themes': widget.themes,
+      'target_audience': widget.audience,
+      'posting_times': widget.times,
+      'duration': widget.package.id,
+    };
+    await storage.savePlan(_planId!, fullPlanData);
+
+    // Small delay to show 100%
+    await Future.delayed(const Duration(milliseconds: 800));
+
+    if (mounted) {
+      context.go(
+        '/content-planning/success',
+        extra: {
+          'postsGenerated': _totalPosts,
+          'packageName': widget.package.name,
+        },
+      );
+    }
+  }
+
+  /// Handle errors
+  void _handleError(dynamic error) {
+    print('ERROR - Content Generation: $error');
+
+    // Stop polling
+    _pollingTimer?.cancel();
+    _isPolling = false;
+
+    if (!mounted) return;
+
+    // Show user-friendly error
+    String errorMessage = 'We couldn\'t generate your content plan. ';
+
+    if (error is DioException) {
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        errorMessage +=
+            'The request timed out. Please check your connection and try again.';
+      } else if (error.type == DioExceptionType.connectionError) {
+        errorMessage += 'Please check your internet connection and try again.';
+      } else {
+        errorMessage += 'Please try again or contact support.';
+      }
+    } else {
+      errorMessage += 'Please try again or contact support.';
+    }
+
+    AppDialog.showError(
+      context: context,
+      title: 'Generation Failed',
+      message: errorMessage,
+    ).then((_) {
       if (mounted) {
-        await AppDialog.showError(
-          context: context,
-          title: 'Generation Failed',
-          message:
-              'We couldn\'t generate your content plan. Please try again or contact support.',
-        );
-
-        // Navigate back to home
         context.go('/home');
       }
-    }
+    });
+  }
+
+  /// Format theme name for display
+  String _formatThemeName(String theme) {
+    if (theme.isEmpty) return '';
+    return theme
+        .split('_')
+        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .join(' ');
   }
 
   Future<void> _updateProgress(double progress, String status) async {
@@ -186,8 +353,21 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
                 ),
                 const SizedBox(height: 48),
 
+                // Post count
+                if (_totalPosts > 0)
+                  Text(
+                    _postsGenerated > 0
+                        ? 'Generated $_postsGenerated of $_totalPosts posts'
+                        : 'Creating $_totalPosts posts for your brand',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                const SizedBox(height: 16),
+
                 Text(
-                  'This may take a minute. Please don\'t close the app.',
+                  'This may take 1-3 minutes depending on the plan size.\nPlease don\'t close the app.',
                   style: AppTextStyles.small.copyWith(
                     color: AppColors.textSecondary,
                   ),
