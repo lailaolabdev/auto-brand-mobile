@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
 import 'package:dio/dio.dart' as dio_lib;
 
 class AssetsScreen extends StatefulWidget {
@@ -42,24 +43,28 @@ class _AssetsScreenState extends State<AssetsScreen>
       final dio = DioClient().dio;
       final response = await dio.get('/brands/current/assets');
 
-      final assets = response.data['assets'] as List;
+      // API returns { "data": [...], "count": N }
+      final assets = response.data['data'] as List? ?? [];
+
       setState(() {
-        _logoAssets =
-            assets
-                .where((a) => a['type'] == 'logo')
-                .map((e) => e as Map<String, dynamic>)
-                .toList();
-        _productAssets =
-            assets
-                .where((a) => a['type'] == 'product')
-                .map((e) => e as Map<String, dynamic>)
-                .toList();
+        _logoAssets = assets
+            .where((a) => a['type'] == 'logo')
+            .map((e) => e as Map<String, dynamic>)
+            .toList();
+        _productAssets = assets
+            .where((a) => a['type'] == 'product')
+            .map((e) => e as Map<String, dynamic>)
+            .toList();
       });
     } catch (e) {
+      // Log technical details
+      print('ERROR - Loading Assets Failed: $e');
+
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Error loading assets: $e')));
+          'Unable to load assets. Please try again.',
+        );
       }
     } finally {
       setState(() => _isLoading = false);
@@ -92,15 +97,20 @@ class _AssetsScreenState extends State<AssetsScreen>
       await _loadAssets();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Asset uploaded successfully')),
+        AppSnackBar.showSuccess(
+          context,
+          'Asset uploaded successfully',
         );
       }
     } catch (e) {
+      // Log technical details
+      print('ERROR - Asset Upload Failed: $e');
+
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
+          'Unable to upload asset. Please try again.',
+        );
       }
     } finally {
       setState(() => _isLoading = false);
@@ -110,24 +120,23 @@ class _AssetsScreenState extends State<AssetsScreen>
   Future<void> _deleteAsset(String assetId) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Text('Delete Asset'),
-            content: const Text('Are you sure you want to delete this asset?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                ),
-                child: const Text('Delete'),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Asset'),
+        content: const Text('Are you sure you want to delete this asset?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
           ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true) return;
@@ -138,15 +147,20 @@ class _AssetsScreenState extends State<AssetsScreen>
       await _loadAssets();
 
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showSuccess(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Asset deleted')));
+          'Asset deleted successfully',
+        );
       }
     } catch (e) {
+      // Log technical details
+      print('ERROR - Asset Delete Failed: $e');
+
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+          'Unable to delete asset. Please try again.',
+        );
       }
     }
   }
@@ -197,16 +211,14 @@ class _AssetsScreenState extends State<AssetsScreen>
             child: CachedNetworkImage(
               imageUrl: asset['url'],
               fit: BoxFit.cover,
-              placeholder:
-                  (context, url) => Container(
-                    color: AppColors.surface,
-                    child: const Center(child: CircularProgressIndicator()),
-                  ),
-              errorWidget:
-                  (context, url, error) => Container(
-                    color: AppColors.surface,
-                    child: Icon(Icons.error, color: AppColors.error),
-                  ),
+              placeholder: (context, url) => Container(
+                color: AppColors.surface,
+                child: const Center(child: CircularProgressIndicator()),
+              ),
+              errorWidget: (context, url, error) => Container(
+                color: AppColors.surface,
+                child: Icon(Icons.error, color: AppColors.error),
+              ),
             ),
           ),
         );
