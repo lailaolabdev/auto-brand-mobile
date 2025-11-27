@@ -17,100 +17,121 @@ class SuccessScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        automaticallyImplyLeading: false,
+        title: const Text('Success!'),
+      ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Success animation placeholder
-              Container(
-                width: 150,
-                height: 150,
-                decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.check_circle,
-                  size: 80,
-                  color: AppColors.success,
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              Text(
-                'Content Plan Ready!',
-                style: AppTextStyles.h1,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-
-              Text(
-                'Your $packageName plan has been created successfully',
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 48),
-
-              // Stats card
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      _buildStat('📊', 'Posts Generated', '$postsGenerated'),
-                      const Divider(height: 32),
-                      _buildStat('📅', 'Duration',
-                          '${(postsGenerated / 30 * 30).round()} days'),
-                      const Divider(height: 32),
-                      _buildStat('🎯', 'Status', 'Ready to review'),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // What's next
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.divider),
-                ),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'What\'s Next?',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(height: 20),
+                    // Success icon
+                    Container(
+                      width: 120,
+                      height: 120,
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.check_circle,
+                        size: 60,
+                        color: AppColors.success,
                       ),
                     ),
+                    const SizedBox(height: 24),
+
+                    Text(
+                      'Content Plan Ready!',
+                      style: AppTextStyles.h1,
+                      textAlign: TextAlign.center,
+                    ),
                     const SizedBox(height: 12),
-                    _buildStep('1', 'Review posts in your calendar'),
-                    _buildStep('2', 'Approve or edit posts'),
-                    _buildStep('3', 'Connect social accounts'),
-                    _buildStep('4', 'We\'ll publish automatically'),
+
+                    Text(
+                      'Your $packageName plan has been created successfully',
+                      style: AppTextStyles.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 32),
+
+                    // Stats card
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            _buildStat(
+                                '📊', 'Posts Generated', '$postsGenerated'),
+                            const Divider(height: 24),
+                            _buildStat(
+                                '📅', 'Duration', '$postsGenerated days'),
+                            const Divider(height: 24),
+                            _buildStat('🎯', 'Status', 'Ready to review'),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // What's next
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.divider),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'What\'s Next?',
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          _buildStep('1', 'Review posts in your calendar'),
+                          _buildStep('2', 'Approve or edit posts'),
+                          _buildStep('3', 'Connect social accounts'),
+                          _buildStep('4', 'We\'ll publish automatically'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
                   ],
                 ),
               ),
-              const Spacer(),
+            ),
 
-              ElevatedButton(
-                onPressed: () => context.go('/home'),
-                child: const Text('View Calendar'),
+            // Fixed bottom buttons
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton(
+                    onPressed: () => context.go('/home'),
+                    child: const Text('View Calendar →'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => context.go('/content-planning/intro'),
+                    child: const Text('Plan More Content'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () => context.go('/content-planning/intro'),
-                child: const Text('Plan More Content'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
