@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
 
 class ConnectAccountsScreen extends StatefulWidget {
   const ConnectAccountsScreen({super.key});
@@ -48,17 +49,18 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
 
     try {
       final dio = DioClient().dio;
-      final response = await dio.get('/social/connections');
+      final response = await dio.get('/brands/current/social');
 
       setState(() {
-        _connections = (response.data['connections'] as List)
+        _connections = (response.data['data'] as List? ?? [])
             .map((e) => e as Map<String, dynamic>)
             .toList();
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading connections: $e')),
+        AppSnackBar.showError(
+          context,
+          'Error loading connections: $e',
         );
       }
     } finally {
@@ -73,14 +75,16 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
   Future<void> _connect(String platform) async {
     try {
       final dio = DioClient().dio;
-      final response = await dio.get('/social/$platform/authorize-url');
-      final authUrl = response.data['url'];
+      // Fetch OAuth URL (temporarily unused until WebView is enabled)
+      await dio.get('/brands/current/social/$platform/connect');
+      // final authUrl = response.data['url']; // Will be used when WebView is enabled
 
       if (!mounted) return;
 
       // TODO: Re-enable when webview_flutter is added back
       // Navigate to WebView
-      /* final success = await Navigator.push<bool>(
+      /* final authUrl = response.data['url'];
+         final success = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (context) => OAuthWebView(url: authUrl, platform: platform),
@@ -107,14 +111,31 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Connection failed: $e')));
+          'Connection failed: $e',
+        );
       }
     }
   }
 
   Future<void> _disconnect(String platform) async {
+    // Find the connection ID for this platform
+    final connection = _connections.firstWhere(
+      (c) => c['platform'] == platform,
+      orElse: () => <String, dynamic>{},
+    );
+
+    if (connection.isEmpty || connection['id'] == null) {
+      if (mounted) {
+        AppSnackBar.showError(
+          context,
+          'Connection not found',
+        );
+      }
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -142,7 +163,8 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
 
     try {
       final dio = DioClient().dio;
-      await dio.delete('/social/$platform');
+      final connectionId = connection['id'];
+      await dio.delete('/brands/current/social/$connectionId');
       await _loadConnections();
 
       if (mounted) {
@@ -152,9 +174,10 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Disconnect failed: $e')));
+          'Disconnect failed: $e',
+        );
       }
     }
   }

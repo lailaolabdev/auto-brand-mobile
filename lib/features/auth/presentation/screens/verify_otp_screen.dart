@@ -5,6 +5,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
 
 class VerifyOtpScreen extends StatefulWidget {
   final String phoneNumber;
@@ -47,7 +48,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       if (mounted) {
         // Check if user has brands
         final brandsResponse = await dio.get('/brands');
-        final brands = brandsResponse.data['brands'] as List;
+        final brands = brandsResponse.data['data'] as List? ?? [];
 
         if (brands.isEmpty) {
           // First time user - go to onboarding
@@ -60,8 +61,9 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Invalid code. Please try again.')),
+        AppSnackBar.showError(
+          context,
+          'Invalid code. Please try again.',
         );
       }
     } finally {
@@ -139,21 +141,19 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
 
               // Verify Button
               ElevatedButton(
-                onPressed:
-                    _isLoading || _otpController.text.length != 6
-                        ? null
-                        : () => _verifyOTP(_otpController.text),
-                child:
-                    _isLoading
-                        ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(Colors.white),
-                          ),
-                        )
-                        : const Text('Verify'),
+                onPressed: _isLoading || _otpController.text.length != 6
+                    ? null
+                    : () => _verifyOTP(_otpController.text),
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(Colors.white),
+                        ),
+                      )
+                    : const Text('Verify'),
               ),
               const SizedBox(height: 16),
 

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
 import 'package:dio/dio.dart' as dio_lib;
 
 class UploadAssetsScreen extends StatefulWidget {
@@ -66,6 +67,7 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
 
     try {
       final dio = DioClient().dio;
+      int uploadedCount = 0;
 
       // Upload logo
       if (_logoImage != null) {
@@ -77,7 +79,16 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
           ),
         });
 
-        await dio.post('/brands/${widget.brandId}/assets', data: formData);
+        final response = await dio.post(
+          '/brands/${widget.brandId}/assets',
+          data: formData,
+        );
+
+        // API returns: { "id": "...", "url": "...", "type": "logo" }
+        if (response.data != null) {
+          uploadedCount++;
+          print('Logo uploaded: ${response.data['url']}');
+        }
       }
 
       // Upload products
@@ -90,10 +101,22 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
           ),
         });
 
-        await dio.post('/brands/${widget.brandId}/assets', data: formData);
+        final response = await dio.post(
+          '/brands/${widget.brandId}/assets',
+          data: formData,
+        );
+
+        if (response.data != null) {
+          uploadedCount++;
+          print('Product uploaded: ${response.data['url']}');
+        }
       }
 
       if (mounted) {
+        AppSnackBar.showSuccess(
+          context,
+          '$uploadedCount asset(s) uploaded successfully',
+        );
         context.go('/home');
       }
     } catch (e) {
@@ -108,9 +131,7 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppSnackBar.showError(context, message);
   }
 
   @override
@@ -185,32 +206,31 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
                       style: BorderStyle.solid,
                     ),
                   ),
-                  child:
-                      _logoImage == null
-                          ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.add_photo_alternate,
-                                size: 48,
+                  child: _logoImage == null
+                      ? Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.add_photo_alternate,
+                              size: 48,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Tap to upload logo',
+                              style: AppTextStyles.body.copyWith(
                                 color: AppColors.textSecondary,
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Tap to upload logo',
-                                style: AppTextStyles.body.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          )
-                          : ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.file(
-                              File(_logoImage!.path),
-                              fit: BoxFit.cover,
                             ),
+                          ],
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(
+                            File(_logoImage!.path),
+                            fit: BoxFit.cover,
                           ),
+                        ),
                 ),
               ),
               const SizedBox(height: 32),
@@ -284,17 +304,16 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
               // Upload Button
               ElevatedButton(
                 onPressed: _isUploading ? null : _uploadAssets,
-                child:
-                    _isUploading
-                        ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(Colors.white),
-                          ),
-                        )
-                        : const Text('Complete Setup'),
+                child: _isUploading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(Colors.white),
+                        ),
+                      )
+                    : const Text('Complete Setup'),
               ),
             ],
           ),

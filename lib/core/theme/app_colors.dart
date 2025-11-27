@@ -26,3 +26,4 @@ class AppColors {
   static const Color disabled = Color(0xFFD1D5DB);
   static const Color shadow = Color(0x1A000000);
 }
+

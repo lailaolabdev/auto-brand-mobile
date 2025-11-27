@@ -472,3 +472,4 @@ The Flutter mobile app has a **solid foundation** with:
 
 **Built with Flutter for Digital Artisan - November 2025**
 
+
