@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../core/network/dio_client.dart';
 import 'connect_accounts_screen.dart';
 import 'subscription_screen.dart';
 
@@ -26,33 +27,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadUserInfo() async {
     final storage = SecureStorage();
     final phone = await storage.getPhoneNumber();
-    setState(() {
-      _phoneNumber = phone ?? '';
-      _brandName = 'My Brand'; // TODO: Load from API
-    });
+
+    try {
+      // Load current brand from API
+      final dio = DioClient().dio;
+      final response = await dio.get('/brands/current');
+
+      if (response.data != null) {
+        final brandData = response.data;
+        setState(() {
+          _phoneNumber = phone ?? '';
+          _brandName = brandData['name'] ?? 'My Brand';
+        });
+      }
+    } catch (e) {
+      print('ERROR - Loading brand info: $e');
+      // Fallback to stored phone number
+      setState(() {
+        _phoneNumber = phone ?? '';
+        _brandName = 'My Brand';
+      });
+    }
   }
 
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Text('Log Out'),
-            content: const Text('Are you sure you want to log out?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                ),
-                child: const Text('Log Out'),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: const Text('Log Out'),
+        content: const Text('Are you sure you want to log out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
           ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+            ),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true) return;
@@ -123,6 +140,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () {
               // TODO: Navigate to brand profile screen
             },
+          ),
+
+          _buildSettingsTile(
+            icon: Icons.auto_awesome,
+            title: 'AI Content Planning',
+            subtitle: 'Generate content with AI',
+            onTap: () {
+              context.push('/content-planning/intro');
+            },
+            highlight: true,
           ),
 
           _buildSettingsTile(
@@ -210,17 +237,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    bool highlight = false,
   }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
+      color: highlight ? AppColors.primary.withOpacity(0.1) : null,
       child: ListTile(
         leading: Icon(icon, color: AppColors.primary),
         title: Text(title, style: AppTextStyles.bodyMedium),
         subtitle: Text(subtitle, style: AppTextStyles.small),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Icon(
+          Icons.chevron_right,
+          color: highlight ? AppColors.primary : null,
+        ),
         onTap: onTap,
       ),
     );
   }
 }
-

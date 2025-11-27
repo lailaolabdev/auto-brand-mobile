@@ -8,6 +8,15 @@ import '../../features/calendar/presentation/screens/calendar_screen.dart';
 import '../../features/assets/presentation/screens/assets_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
+import '../../features/content_planning/presentation/screens/planning_intro_screen.dart';
+import '../../features/content_planning/presentation/screens/goals_screen.dart';
+import '../../features/content_planning/presentation/screens/themes_screen.dart';
+import '../../features/content_planning/presentation/screens/audience_timing_screen.dart';
+import '../../features/content_planning/presentation/screens/package_selection_screen.dart';
+import '../../features/content_planning/presentation/screens/review_confirm_screen.dart';
+import '../../features/content_planning/presentation/screens/generating_screen.dart';
+import '../../features/content_planning/presentation/screens/success_screen.dart';
+import '../../features/content_planning/data/constants/packages_data.dart';
 import '../storage/secure_storage.dart';
 
 class AppRouter {
@@ -58,6 +67,99 @@ class AppRouter {
         builder: (context, state) {
           final brandId = state.uri.queryParameters['brandId'] ?? '';
           return UploadAssetsScreen(brandId: brandId);
+        },
+      ),
+
+      // Content Planning Wizard Routes
+      GoRoute(
+        path: '/content-planning/intro',
+        builder: (context, state) => const PlanningIntroScreen(),
+      ),
+      GoRoute(
+        path: '/content-planning/goals',
+        builder: (context, state) => const GoalsScreen(),
+      ),
+      GoRoute(
+        path: '/content-planning/themes',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final goals = extra?['goals'] as List<String>? ?? [];
+          return ThemesScreen(goals: goals);
+        },
+      ),
+      GoRoute(
+        path: '/content-planning/audience',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final goals = extra?['goals'] as List<String>? ?? [];
+          final themes = extra?['themes'] as List<String>? ?? [];
+          return AudienceTimingScreen(goals: goals, themes: themes);
+        },
+      ),
+      GoRoute(
+        path: '/content-planning/packages',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final goals = extra?['goals'] as List<String>? ?? [];
+          final themes = extra?['themes'] as List<String>? ?? [];
+          final audience = extra?['audience'] as String? ?? '';
+          final times = extra?['times'] as List<String>? ?? [];
+          return PackageSelectionScreen(
+            goals: goals,
+            themes: themes,
+            audience: audience,
+            times: times,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/content-planning/review',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final goals = extra?['goals'] as List<String>? ?? [];
+          final themes = extra?['themes'] as List<String>? ?? [];
+          final audience = extra?['audience'] as String? ?? '';
+          final times = extra?['times'] as List<String>? ?? [];
+          final package =
+              extra?['package'] as ContentPackage? ?? contentPackages[0];
+          return ReviewConfirmScreen(
+            goals: goals,
+            themes: themes,
+            audience: audience,
+            times: times,
+            package: package,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/content-planning/generating',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final goals = extra?['goals'] as List<String>? ?? [];
+          final themes = extra?['themes'] as List<String>? ?? [];
+          final audience = extra?['audience'] as String? ?? '';
+          final times = extra?['times'] as List<String>? ?? [];
+          final package =
+              extra?['package'] as ContentPackage? ?? contentPackages[0];
+          return GeneratingScreen(
+            goals: goals,
+            themes: themes,
+            audience: audience,
+            times: times,
+            package: package,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/content-planning/success',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final postsGenerated = extra?['postsGenerated'] as int? ?? 0;
+          final packageName = extra?['packageName'] as String? ?? 'Content';
+          return SuccessScreen(
+            postsGenerated: postsGenerated,
+            packageName: packageName,
+          );
         },
       ),
 

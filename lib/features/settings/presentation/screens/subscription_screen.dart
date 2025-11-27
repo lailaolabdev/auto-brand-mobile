@@ -29,7 +29,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
 
     try {
       final dio = DioClient().dio;
-      final response = await dio.get('/subscription');
+      final response = await dio.get('/brands/current/subscription');
 
       setState(() {
         _status = response.data['status'] ?? 'trial';
@@ -37,6 +37,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         _expiryDate = expiry != null ? DateTime.parse(expiry) : null;
       });
     } catch (e) {
+      print('ERROR - Loading subscription: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error loading subscription: $e')),

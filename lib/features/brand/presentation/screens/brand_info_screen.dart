@@ -109,14 +109,8 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
       final storage = SecureStorage();
       await storage.saveCurrentBrandId(brandId);
 
-      // Show success feedback
+      // Navigate to next screen (skip snackbar since we're navigating immediately)
       if (mounted) {
-        AppSnackBar.showSuccess(
-          context,
-          'Brand created successfully!',
-        );
-
-        // Navigate to next screen
         context.go('/onboarding/upload-assets?brandId=$brandId');
       }
     } on DioException catch (e) {

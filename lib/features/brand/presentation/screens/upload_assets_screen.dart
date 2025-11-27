@@ -117,7 +117,8 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
           context,
           '$uploadedCount asset(s) uploaded successfully',
         );
-        context.go('/home');
+        // Redirect to AI Content Planning Wizard
+        context.go('/content-planning/intro');
       }
     } catch (e) {
       // Log technical details
