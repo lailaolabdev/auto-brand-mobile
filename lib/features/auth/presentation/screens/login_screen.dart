@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -37,11 +39,31 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         context.push('/verify-otp?phone=${_phoneController.text.trim()}');
       }
-    } catch (e) {
+    } on DioException catch (e) {
+      // Log technical details
+      print('ERROR - OTP Request Failed: ${e.type}');
+      print('Response: ${e.response?.data}');
+
       if (mounted) {
-        ScaffoldMessenger.of(
+        String message = 'Unable to send verification code. Please try again.';
+
+        if (e.type == DioExceptionType.connectionError) {
+          message = 'No internet connection. Please check your network.';
+        } else if (e.response?.statusCode == 429) {
+          message = 'Too many attempts. Please try again later.';
+        } else if (e.response?.statusCode == 400) {
+          message = 'Invalid phone number. Please check and try again.';
+        }
+
+        AppSnackBar.showError(context, message);
+      }
+    } catch (e) {
+      print('UNEXPECTED ERROR: $e');
+      if (mounted) {
+        AppSnackBar.showError(
           context,
-        ).showSnackBar(SnackBar(content: Text('Error: ${e.toString()}')));
+          'Something went wrong. Please try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -109,17 +131,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Send Code Button
                 ElevatedButton(
                   onPressed: _isLoading ? null : _sendOTP,
-                  child:
-                      _isLoading
-                          ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(Colors.white),
-                            ),
-                          )
-                          : const Text('Send Code'),
+                  child: _isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation(Colors.white),
+                          ),
+                        )
+                      : const Text('Send Code'),
                 ),
                 const SizedBox(height: 24),
 
@@ -137,4 +158,3 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-

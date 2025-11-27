@@ -120,7 +120,10 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
         context.go('/home');
       }
     } catch (e) {
-      _showError('Upload failed: $e');
+      // Log technical details
+      print('ERROR - Asset Upload Failed: $e');
+
+      _showError('Unable to upload assets. Please try again.');
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }

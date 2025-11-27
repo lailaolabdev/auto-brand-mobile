@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
+import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
@@ -59,11 +60,34 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
           context.go('/home');
         }
       }
+    } on DioException catch (e) {
+      // Log technical details
+      print('ERROR - OTP Verification Failed: ${e.type}');
+      print('Status: ${e.response?.statusCode}');
+      print('Response: ${e.response?.data}');
+
+      if (mounted) {
+        String message = 'Invalid code. Please try again.';
+
+        if (e.response?.statusCode == 401) {
+          final errorMsg = e.response?.data?['error']?.toString() ?? '';
+          if (errorMsg.contains('attempts')) {
+            message = 'Too many incorrect attempts. Please request a new code.';
+          } else if (errorMsg.contains('expired')) {
+            message = 'Code has expired. Please request a new code.';
+          }
+        } else if (e.type == DioExceptionType.connectionError) {
+          message = 'No internet connection. Please check your network.';
+        }
+
+        AppSnackBar.showError(context, message);
+      }
     } catch (e) {
+      print('UNEXPECTED ERROR: $e');
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Invalid code. Please try again.',
+          'Something went wrong. Please try again.',
         );
       }
     } finally {

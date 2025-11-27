@@ -57,10 +57,13 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
             .toList();
       });
     } catch (e) {
+      // Log technical details
+      print('ERROR - Loading Connections Failed: $e');
+
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Error loading connections: $e',
+          'Unable to load connections. Please try again.',
         );
       }
     } finally {
@@ -110,10 +113,13 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
         }
       }
     } catch (e) {
+      // Log technical details
+      print('ERROR - Connect Account Failed: $e');
+
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Connection failed: $e',
+          'Unable to connect account. Please try again.',
         );
       }
     }
@@ -173,10 +179,13 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
         );
       }
     } catch (e) {
+      // Log technical details
+      print('ERROR - Disconnect Failed: $e');
+
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Disconnect failed: $e',
+          'Unable to disconnect. Please try again.',
         );
       }
     }

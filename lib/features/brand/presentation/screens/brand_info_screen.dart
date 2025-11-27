@@ -59,7 +59,7 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
         },
       );
 
-      // ====== DETAILED DEBUG LOGGING ======
+      // ====== DETAILED DEBUG LOGGING (for developers) ======
       print('==================== API RESPONSE DEBUG ====================');
       print('Status Code: ${response.statusCode}');
       print('Response Data Type: ${response.data.runtimeType}');
@@ -81,6 +81,7 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
             data['brand_id']?.toString() ??
             data['brandId']?.toString() ??
             data['_id']?.toString() ?? // MongoDB style
+            data['brand']?['id']?.toString() ?? // Nested under 'brand' key
             data['data']?['id']?.toString() ??
             data['data']?['brand_id']?.toString();
 
@@ -90,15 +91,17 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
       }
 
       if (brandId == null || brandId.isEmpty) {
-        // Show detailed error dialog
+        // Show user-friendly error (no technical details)
         if (mounted) {
           await AppDialog.showError(
             context: context,
-            title: 'Backend Response Error',
+            title: 'Unable to Create Brand',
             message:
-                'The server did not return a valid brand ID. This is likely a backend issue.\n\nResponse: ${response.data}\n\nPlease check your backend API.',
+                'We couldn\'t complete your brand setup. Please try again or contact support if the problem persists.',
           );
         }
+        // Technical details only in console for developers
+        print('ERROR: Brand ID not found in response structure');
         throw Exception('Brand ID not found in backend response');
       }
 
@@ -118,46 +121,66 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
       }
     } on DioException catch (e) {
       // Handle Dio-specific errors (network, server, etc.)
-      String errorMessage = 'Failed to create brand';
-      String errorDetails = '';
+      String errorTitle = 'Unable to Create Brand';
+      String errorMessage = 'Something went wrong. Please try again.';
 
       if (e.type == DioExceptionType.connectionTimeout ||
           e.type == DioExceptionType.receiveTimeout) {
-        errorMessage = 'Connection Timeout';
-        errorDetails =
+        errorTitle = 'Connection Timeout';
+        errorMessage =
             'The request took too long. Please check your internet connection and try again.';
       } else if (e.type == DioExceptionType.connectionError) {
-        errorMessage = 'No Internet Connection';
-        errorDetails = 'Please check your internet connection and try again.';
+        errorTitle = 'No Internet Connection';
+        errorMessage = 'Please check your internet connection and try again.';
       } else if (e.response != null) {
-        errorMessage = 'Server Error (${e.response?.statusCode ?? "Unknown"})';
-        errorDetails = e.response?.data?['message']?.toString() ??
-            e.response?.data?['error']?.toString() ??
-            e.message ??
-            'The server encountered an error. Please try again later.';
-      } else {
-        errorDetails = e.message ?? 'An unexpected error occurred.';
+        final statusCode = e.response?.statusCode;
+
+        // Extract user-friendly message from server if available
+        final serverMessage = e.response?.data?['error']?.toString() ??
+            e.response?.data?['message']?.toString();
+
+        if (statusCode == 400) {
+          errorTitle = 'Invalid Information';
+          errorMessage =
+              serverMessage ?? 'Please check your information and try again.';
+        } else if (statusCode == 401) {
+          errorTitle = 'Session Expired';
+          errorMessage = 'Please log in again.';
+        } else if (statusCode == 500) {
+          errorTitle = 'Server Error';
+          errorMessage =
+              'Our servers are having issues. Please try again later.';
+        } else {
+          errorMessage =
+              serverMessage ?? 'Something went wrong. Please try again.';
+        }
       }
 
-      print('DioException: $errorMessage - $errorDetails');
+      // Log technical details for developers (not shown to user)
+      print('ERROR - Brand Creation Failed:');
+      print('Type: ${e.type}');
+      print('Status: ${e.response?.statusCode}');
+      print('Message: ${e.message}');
+      print('Response: ${e.response?.data}');
 
       if (mounted) {
         await AppDialog.showError(
           context: context,
-          title: errorMessage,
-          message: errorDetails,
+          title: errorTitle,
+          message: errorMessage,
         );
       }
     } catch (e, stackTrace) {
       // Handle any other errors
-      print('Unexpected Error: $e');
+      print('UNEXPECTED ERROR: $e');
       print('Stack Trace: $stackTrace');
 
       if (mounted) {
         await AppDialog.showError(
           context: context,
-          title: 'Unexpected Error',
-          message: e.toString(),
+          title: 'Something Went Wrong',
+          message:
+              'An unexpected error occurred. Please try again or contact support.',
         );
       }
     } finally {

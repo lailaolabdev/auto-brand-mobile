@@ -42,10 +42,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
             .toList();
       });
     } catch (e) {
+      // Log technical details
+      print('ERROR - Loading Posts Failed: $e');
+
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Error loading posts: $e',
+          'Unable to load posts. Please try again.',
         );
       }
     } finally {
