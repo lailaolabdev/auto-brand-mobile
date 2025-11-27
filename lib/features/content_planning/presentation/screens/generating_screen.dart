@@ -206,7 +206,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
 
           await _updateProgress(
             genProgress,
-            'Generating post $postsGenerated/$postsCount ($progressPct%)\n${themeName.isNotEmpty ? "Theme: $themeName" : ""}',
+            'Generating post $postsGenerated/$postsCount\n${themeName.isNotEmpty ? "Theme: $themeName" : ""}',
           );
           break;
 

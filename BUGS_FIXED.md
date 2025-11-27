@@ -187,9 +187,10 @@ When backend API `/brands/:id/content-plans` is ready, this will fetch fresh dat
 1. **Start wizard**: Create new content plan
 2. **Watch generation screen**:
    - ✅ Icon should spin continuously
-   - ✅ Progress text should update: "Generating post 1/7 (14%)"
+   - ✅ Progress text should update: "Generating post 1/7"
    - ✅ Progress bar should move smoothly
    - ✅ Theme should show: "Theme: Brand Story"
+   - ✅ Big percentage number: "29%" (no duplication)
 3. **Check console logs**:
    ```
    Status Poll: generating, Posts: 3/7, Progress: 43%
@@ -244,6 +245,29 @@ Plan brand_id: de7fe2f2-a5c0...
 3. ✅ Loading animation → Continuous spinning
 4. ✅ Plans filtering → By current brand
 5. ✅ Pull-to-refresh → Already working
+6. ✅ UI cleanup → Removed duplicate percentage in status text
 
 **Hot reload and test!** 🎉
+
+---
+
+## 📱 Final UI Display
+
+**Generation Screen:**
+```
+🌟 (spinning icon)
+
+Creating Your Content
+
+Generating post 3/30
+Theme: Brand Story
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        29%
+
+Creating 30 posts for your brand
+This may take 1-3 minutes...
+```
+
+Clean, no duplication! ✨
 
