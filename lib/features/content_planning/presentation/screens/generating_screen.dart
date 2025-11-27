@@ -30,7 +30,8 @@ class GeneratingScreen extends StatefulWidget {
   State<GeneratingScreen> createState() => _GeneratingScreenState();
 }
 
-class _GeneratingScreenState extends State<GeneratingScreen> {
+class _GeneratingScreenState extends State<GeneratingScreen>
+    with SingleTickerProviderStateMixin {
   double _progress = 0.0;
   String _currentStatus = 'Starting AI generation...';
   int _postsGenerated = 0;
@@ -38,17 +39,23 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
   String? _planId;
   Timer? _pollingTimer;
   bool _isPolling = false;
+  late AnimationController _animationController;
 
   @override
   void initState() {
     super.initState();
     _totalPosts = widget.package.postsCount;
+    _animationController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(); // Continuous rotation
     _startGeneration();
   }
 
   @override
   void dispose() {
     _pollingTimer?.cancel();
+    _animationController.dispose();
     super.dispose();
   }
 
@@ -139,12 +146,41 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
 
       final data = Map<String, dynamic>.from(response.data);
       final status = data['status'] as String?;
-      final postsGenerated = data['posts_generated'] as int? ?? 0;
-      final postsCount = data['posts_count'] as int? ?? _totalPosts;
-      final progressPct = data['progress_percentage'] as int? ?? 0;
+
+      // Parse progress data with better type handling
+      int postsGenerated = 0;
+      int postsCount = _totalPosts;
+      int progressPct = 0;
+
+      // Try different field types (int vs double)
+      if (data['posts_generated'] != null) {
+        if (data['posts_generated'] is int) {
+          postsGenerated = data['posts_generated'] as int;
+        } else if (data['posts_generated'] is double) {
+          postsGenerated = (data['posts_generated'] as double).toInt();
+        }
+      }
+
+      if (data['posts_count'] != null) {
+        if (data['posts_count'] is int) {
+          postsCount = data['posts_count'] as int;
+        } else if (data['posts_count'] is double) {
+          postsCount = (data['posts_count'] as double).toInt();
+        }
+      }
+
+      if (data['progress_percentage'] != null) {
+        if (data['progress_percentage'] is int) {
+          progressPct = data['progress_percentage'] as int;
+        } else if (data['progress_percentage'] is double) {
+          progressPct = (data['progress_percentage'] as double).toInt();
+        }
+      }
 
       print(
-          'Status Poll: $status, Progress: $postsGenerated/$postsCount ($progressPct%)');
+          'Status Poll: $status, Posts: $postsGenerated/$postsCount, Progress: $progressPct%');
+      print(
+          'Raw response data: ${data.toString().substring(0, data.toString().length > 200 ? 200 : data.toString().length)}...');
 
       if (!mounted) return;
 
@@ -380,13 +416,12 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Animated icon
-                TweenAnimationBuilder(
-                  tween: Tween<double>(begin: 0.0, end: 1.0),
-                  duration: const Duration(seconds: 2),
-                  builder: (context, double value, child) {
+                // Animated icon - continuous rotation
+                AnimatedBuilder(
+                  animation: _animationController,
+                  builder: (context, child) {
                     return Transform.rotate(
-                      angle: value * 6.3, // 2 * pi
+                      angle: _animationController.value * 6.28318, // 2 * pi
                       child: Icon(
                         Icons.auto_awesome,
                         size: 100,

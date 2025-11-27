@@ -66,21 +66,33 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
       // WORKAROUND: Backend doesn't have /brands/current/content-plans yet
       // So we get plans from storage (saved from wizard)
       final storage = SecureStorage();
+      final currentBrandId = await storage.getCurrentBrandId();
 
       // Try to get plans from storage first (saved from wizard)
       final savedPlans = await storage.getAllPlans();
 
-      print('Plans Dashboard: Found ${savedPlans.length} plans in storage');
+      print(
+          'Plans Dashboard: Found ${savedPlans.length} total plans in storage');
+      print('Current brand ID: $currentBrandId');
 
       if (savedPlans.isNotEmpty) {
         final plans = <ContentPlanModel>[];
         for (var planData in savedPlans) {
           try {
-            print('Parsing plan: ${planData['id']}');
+            print('\n--- Parsing plan: ${planData['id']} ---');
+            print('Plan brand_id: ${planData['brand_id']}');
+            print('Plan status: ${planData['status']}');
             print('Plan keys: ${planData.keys.join(", ")}');
+
             final plan = ContentPlanModel.fromJson(planData);
-            plans.add(plan);
-            print('✅ Successfully parsed plan: ${plan.name}');
+
+            // Only show plans for current brand
+            if (plan.brandId == currentBrandId) {
+              plans.add(plan);
+              print('✅ Added plan to list: ${plan.name}');
+            } else {
+              print('⏭️  Skipped (different brand): ${plan.name}');
+            }
           } catch (e, stackTrace) {
             print('❌ ERROR - Parsing saved plan: $e');
             print('Plan data: $planData');
@@ -89,7 +101,7 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
         }
 
         print(
-            '✅ Successfully loaded ${plans.length} of ${savedPlans.length} plans');
+            '\n✅ Successfully loaded ${plans.length} of ${savedPlans.length} plans for current brand');
         setState(() {
           _plans = plans..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         });
