@@ -52,7 +52,7 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
     try {
       final dio = DioClient().dio;
       final response = await dio.get('/brands/current');
-      
+
       setState(() {
         _currentBrandName = response.data['name'] ?? 'My Brand';
       });
@@ -66,30 +66,41 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
       // WORKAROUND: Backend doesn't have /brands/current/content-plans yet
       // So we get plans from storage (saved from wizard)
       final storage = SecureStorage();
-      
+
       // Try to get plans from storage first (saved from wizard)
       final savedPlans = await storage.getAllPlans();
-      
+
+      print('Plans Dashboard: Found ${savedPlans.length} plans in storage');
+
       if (savedPlans.isNotEmpty) {
         final plans = <ContentPlanModel>[];
         for (var planData in savedPlans) {
           try {
+            print('Parsing plan: ${planData['id']}');
+            print('Plan keys: ${planData.keys.join(", ")}');
             final plan = ContentPlanModel.fromJson(planData);
             plans.add(plan);
-          } catch (e) {
-            print('ERROR - Parsing saved plan: $e');
+            print('✅ Successfully parsed plan: ${plan.name}');
+          } catch (e, stackTrace) {
+            print('❌ ERROR - Parsing saved plan: $e');
+            print('Plan data: $planData');
+            print('Stack trace: $stackTrace');
           }
         }
-        
+
+        print(
+            '✅ Successfully loaded ${plans.length} of ${savedPlans.length} plans');
         setState(() {
           _plans = plans..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         });
       } else {
         // No saved plans, start empty
+        print('⚠️ No plans found in storage');
         setState(() => _plans = []);
       }
-    } catch (e) {
-      print('ERROR - Loading plans: $e');
+    } catch (e, stackTrace) {
+      print('❌ ERROR - Loading plans: $e');
+      print('Stack trace: $stackTrace');
       setState(() => _plans = []);
     }
   }
@@ -147,7 +158,8 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
             ),
             ListTile(
               leading: Icon(Icons.delete, color: AppColors.error),
-              title: Text('Delete Plan', style: TextStyle(color: AppColors.error)),
+              title:
+                  Text('Delete Plan', style: TextStyle(color: AppColors.error)),
               onTap: () {
                 Navigator.pop(context);
                 _confirmDeletePlan(plan);
@@ -165,7 +177,8 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Plan?'),
-        content: Text('Are you sure you want to delete "${plan.name}"? This will also delete all ${plan.postsCount} posts.'),
+        content: Text(
+            'Are you sure you want to delete "${plan.name}"? This will also delete all ${plan.postsCount} posts.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -410,4 +423,3 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
     );
   }
 }
-

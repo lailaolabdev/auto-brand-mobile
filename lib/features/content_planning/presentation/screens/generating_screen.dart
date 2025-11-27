@@ -130,7 +130,7 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
     try {
       final dio = DioClient().dio;
       final response = await dio.get(
-        '/brands/$brandId/content-plan/$planId',
+        '/content-plans/$planId',
         options: Options(
           receiveTimeout:
               const Duration(seconds: 10), // Short timeout for polling
@@ -206,17 +206,42 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
 
     await _updateProgress(1.0, 'Complete! 🎉');
 
-    // Save plan to storage
+    // Save plan to storage with ALL required fields
     final storage = SecureStorage();
+
+    // Ensure all required fields are present
     final fullPlanData = <String, dynamic>{
-      ...planData,
+      // Core fields from API (completed response should have these)
+      'id': planData['id'] ?? _planId,
+      'brand_id': planData['brand_id'] ?? await storage.getCurrentBrandId(),
+      'user_id': planData['user_id'] ?? 'current-user',
+      'name': planData['name'] ?? _generatePlanName(),
+      'status': planData['status'] ?? 'completed',
+      'posts_count': planData['posts_count'] ?? _totalPosts,
+
+      // Dates
+      'start_date': planData['start_date'] ?? DateTime.now().toIso8601String(),
+      'end_date': planData['end_date'] ?? _calculateEndDate().toIso8601String(),
+      'created_at': planData['created_at'] ?? DateTime.now().toIso8601String(),
+      'updated_at': planData['updated_at'] ?? DateTime.now().toIso8601String(),
+
+      // Wizard data
       'goals': widget.goals,
       'content_themes': widget.themes,
       'target_audience': widget.audience,
       'posting_times': widget.times,
       'duration': widget.package.id,
+
+      // Optional fields from API
+      if (planData['completed_at'] != null)
+        'completed_at': planData['completed_at'],
+      if (planData['content_mix'] != null)
+        'content_mix': planData['content_mix'],
     };
+
+    print('Saving plan with data: ${fullPlanData.keys.join(", ")}');
     await storage.savePlan(_planId!, fullPlanData);
+    print('Plan saved successfully: $_planId');
 
     // Small delay to show 100%
     await Future.delayed(const Duration(milliseconds: 800));
@@ -229,6 +254,61 @@ class _GeneratingScreenState extends State<GeneratingScreen> {
           'packageName': widget.package.name,
         },
       );
+    }
+  }
+
+  /// Generate plan name based on package
+  String _generatePlanName() {
+    final now = DateTime.now();
+    final monthNames = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December'
+    ];
+
+    final month = monthNames[now.month - 1];
+    final year = now.year;
+
+    switch (widget.package.id) {
+      case '7_days':
+        return '7-Day Plan • $month $year';
+      case '1_month':
+        return '$month Campaign';
+      case '3_months':
+        final quarter = ((now.month - 1) ~/ 3) + 1;
+        return 'Q$quarter $year Plan';
+      case '6_months':
+        final half = now.month <= 6 ? '1' : '2';
+        return '$year H$half Strategy';
+      default:
+        return '$month ${widget.package.name}';
+    }
+  }
+
+  /// Calculate end date based on package duration
+  DateTime _calculateEndDate() {
+    final start = DateTime.now();
+
+    switch (widget.package.id) {
+      case '7_days':
+        return start.add(const Duration(days: 7));
+      case '1_month':
+        return DateTime(start.year, start.month + 1, start.day);
+      case '3_months':
+        return DateTime(start.year, start.month + 3, start.day);
+      case '6_months':
+        return DateTime(start.year, start.month + 6, start.day);
+      default:
+        return start.add(const Duration(days: 30));
     }
   }
 
