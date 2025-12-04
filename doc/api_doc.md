@@ -18,9 +18,12 @@
 6. [Posts](#posts)
 7. [Content Plans (AI Marketing Consultant)](#content-plans)
 8. [Social Connections](#social-connections)
-9. [Payments](#payments)
-10. [Error Codes](#error-codes)
-11. [Rate Limiting](#rate-limiting)
+9. [AI Chatbot & Webhooks](#ai-chatbot--webhooks)
+10. [Orders (E-Commerce)](#orders-e-commerce)
+11. [Payments](#payments)
+12. [Analytics Dashboard](#analytics-dashboard) ⭐ **NEW**
+13. [Error Codes](#error-codes)
+14. [Rate Limiting](#rate-limiting)
 
 ---
 
@@ -3001,16 +3004,445 @@ if (response.status === 204) {
 
 ---
 
-## Payments
+## AI Chatbot & Webhooks
 
-### Create Checkout Session
+### 🤖 AI-Powered Sales Assistant
 
-Create a Phajay payment checkout session.
+The AI Chatbot system automatically responds to customer comments and messages on Facebook, Instagram, and TikTok. It acts as a 24/7 sales assistant that can:
 
-**Endpoint:** `POST /brands/:id/checkout`
+- **Understand customer intent** (inquiries, orders, complaints)
+- **Respond in multiple languages** (Lao, Thai, English)
+- **Guide customers through the purchase process**
+- **Create orders automatically** (Phase 2)
+- **Send payment links** (Phase 2)
+- **Track deliveries** (Phase 2)
+
+**Key Features:**
+- ✅ Multi-language support (ລາວ, ไทย, English)
+- ✅ Intent recognition (price inquiry, order, tracking, etc.)
+- ✅ Context-aware responses
+- ✅ Product catalog integration
+- ✅ Conversation history tracking
+- ✅ Sentiment analysis
+
+---
+
+### Facebook Webhook Verification
+
+Facebook requires webhook verification before sending events. This endpoint handles the verification challenge.
+
+**Endpoint:** `GET /webhooks/facebook`
+
+**Query Parameters:**
+- `hub.mode` - Should be "subscribe"
+- `hub.verify_token` - Your configured verify token
+- `hub.challenge` - Challenge string to return
+
+**Example:**
+```bash
+GET /api/v1/webhooks/facebook?hub.mode=subscribe&hub.verify_token=YOUR_TOKEN&hub.challenge=CHALLENGE_STRING
+```
+
+**Response:** `200 OK`
+```
+CHALLENGE_STRING
+```
+
+**Response (Failed):** `403 Forbidden`
+```json
+{
+  "error": "Verification failed"
+}
+```
+
+**Setup Instructions:**
+1. Create a Facebook App at [developers.facebook.com](https://developers.facebook.com)
+2. Add the Messenger product
+3. Configure webhook URL: `https://your-domain.com/api/v1/webhooks/facebook`
+4. Set verify token (same as `FACEBOOK_WEBHOOK_VERIFY_TOKEN` env var)
+5. Subscribe to: `messages`, `messaging_postbacks`, `feed`
+
+---
+
+### Facebook Webhook Events
+
+Receives and processes Facebook events (messages, comments, postbacks).
+
+**Endpoint:** `POST /webhooks/facebook`
+
+**Headers:**
+```
+Content-Type: application/json
+X-Hub-Signature-256: sha256=<signature>
+```
+
+**Request Body (Messenger Message):**
+```json
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_ID",
+      "time": 1234567890,
+      "messaging": [
+        {
+          "sender": { "id": "USER_ID" },
+          "recipient": { "id": "PAGE_ID" },
+          "timestamp": 1234567890,
+          "message": {
+            "mid": "MESSAGE_ID",
+            "text": "ສົນໃຈອັນນີ້ລາຄາເທົ່າໃດ?"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Request Body (Page Comment):**
+```json
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_ID",
+      "time": 1234567890,
+      "changes": [
+        {
+          "field": "feed",
+          "value": {
+            "from": { "id": "USER_ID", "name": "Customer Name" },
+            "item": "comment",
+            "comment_id": "COMMENT_ID",
+            "post_id": "POST_ID",
+            "message": "ລາຄາເທົ່າໃດ?",
+            "verb": "add",
+            "created_time": 1234567890
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Response:** `200 OK`
+
+**What Happens:**
+1. Webhook verifies signature (security)
+2. Identifies the brand from Page ID
+3. Finds or creates conversation
+4. Analyzes message with AI (intent, language, entities)
+5. Generates AI response based on context
+6. Sends reply via Facebook API
+7. Stores conversation history
+
+---
+
+### Conversation Flow
+
+```
+Customer comments: "ສົນໃຈອັນນີ້"
+         ↓
+AI detects: Intent=product_inquiry, Language=lo
+         ↓
+AI generates response in Lao
+         ↓
+Auto-reply: "ຂອບໃຈທີ່ສົນໃຈ! ອັນນີ້ລາຄາ 50,000 ກີບ ☕ ສົນໃຈສັ່ງເລີຍບໍ?"
+```
+
+---
+
+### Supported Customer Intents
+
+| Intent | Triggers (Lao/Thai/English) | AI Action |
+|--------|----------------------------|-----------|
+| `greeting` | ສະບາຍດີ, สวัสดี, hello | Welcome message |
+| `price_inquiry` | ລາຄາເທົ່າໃດ, ราคาเท่าไหร่, how much | Reply with price |
+| `product_inquiry` | ສົນໃຈ, สนใจ, interested | Product details |
+| `variant_inquiry` | ມີສີອື່ນບໍ, มีสีอื่นไหม, other colors | Show variants |
+| `stock_inquiry` | ມີບໍ, มีไหม, available | Check stock |
+| `delivery_inquiry` | ສົ່ງໄດ້ບໍ, ส่งได้ไหม, can deliver | Delivery info |
+| `order_intent` | ສັ່ງເລີຍ, สั่งเลย, order | Start order process |
+| `payment_confirm` | ຈ່າຍແລ້ວ, จ่ายแล้ว, paid | Confirm payment |
+| `tracking_inquiry` | ສົ່ງຮອດໃສ, ส่งถึงไหน, where is order | Tracking info |
+| `thanks` | ຂອບໃຈ, ขอบคุณ, thank you | Appreciation |
+| `cancel` | ຍົກເລີກ, ยกเลิก, cancel | Cancel order |
+
+---
+
+### Conversation States
+
+| State | Description | Next Actions |
+|-------|-------------|--------------|
+| `new` | Just started | → `browsing` or `inquiry` |
+| `browsing` | Looking at products | → `interested` |
+| `inquiry` | Asking questions | → `interested` |
+| `interested` | Shows interest | → `collecting_info` |
+| `collecting_info` | Getting address/phone | → `order_created` |
+| `order_created` | Order created | → `payment_sent` |
+| `payment_sent` | Payment link sent | → `paid` |
+| `paid` | Payment confirmed | → `delivering` |
+| `delivering` | Being delivered | → `completed` |
+| `completed` | Delivered | Done! |
+| `cancelled` | Customer cancelled | End |
+| `abandoned` | No response 24h+ | Can restart |
+
+---
+
+### Environment Variables
+
+```bash
+# Facebook/Meta Configuration
+FACEBOOK_APP_ID=your_app_id
+FACEBOOK_APP_SECRET=your_app_secret
+FACEBOOK_WEBHOOK_VERIFY_TOKEN=your_custom_verify_token
+FACEBOOK_GRAPH_API_VERSION=v18.0
+```
+
+---
+
+### Database Tables
+
+**conversations**
+- Tracks ongoing chat conversations
+- Links to brand and customer
+- Stores state and context
+
+**conversation_messages**
+- Individual messages in conversation
+- AI analysis results (intent, sentiment)
+- Delivery status tracking
+
+---
+
+### Example: Complete Chatbot Conversation
+
+```
+📱 Customer: "ກາເຟນີ້ລາຄາເທົ່າໃດ?"
+   AI Intent: price_inquiry
+   AI Language: lo (Lao)
+
+🤖 AI Reply: "ກາເຟນີ້ລາຄາ 35,000 ກີບ ☕ 
+             ເຮັດຈາກເມັດກາເຟຄຸນນະພາບສູງ!
+             ສົນໃຈສັ່ງບໍ?"
+
+📱 Customer: "ສັ່ງ 2 ແກ້ວ"
+   AI Intent: order_intent
+   AI Entities: quantity=2
+
+🤖 AI Reply: "ຂອບໃຈ! ສັ່ງ 2 ແກ້ວ = 70,000 ກີບ
+             ກະລຸນາສົ່ງທີ່ຢູ່ ແລະ ເບີໂທ 📍📱"
+
+📱 Customer: "ບ້ານດົງໂດກ 020xxxxxxxx"
+   AI Intent: address_provide
+   AI Entities: address="ບ້ານດົງໂດກ", phone="020xxxxxxxx"
+
+🤖 AI Reply: "ຮັບແລ້ວ! 📦
+             - 2 ແກ້ວ = 70,000 ກີບ
+             - ຄ່າສົ່ງ = 15,000 ກີບ  
+             - ລວມ = 85,000 ກີບ
+             
+             ຈ່າຍເງິນຜ່ານ BCEL OnePay:
+             [QR CODE LINK]"
+
+📱 Customer: "ຈ່າຍແລ້ວ"
+   AI Intent: payment_confirm
+
+🤖 AI Reply: "ຂອບໃຈ! ✅ ກຳລັງກວດສອບການຈ່າຍເງິນ..."
+```
+
+---
+
+### Frontend Integration
+
+The chatbot works automatically once webhooks are configured. For a custom chat interface:
+
+```javascript
+// Example: Display conversation for customer support dashboard
+
+// Get conversations for brand
+const response = await fetch('/api/v1/brands/current/conversations', {
+  headers: { 'Authorization': `Bearer ${token}` }
+});
+const { data: conversations } = await response.json();
+
+// Get messages for a conversation
+const messagesResponse = await fetch(`/api/v1/conversations/${conversationId}/messages`, {
+  headers: { 'Authorization': `Bearer ${token}` }
+});
+const { data: messages } = await messagesResponse.json();
+
+// Display in UI
+messages.forEach(msg => {
+  const sender = msg.sender === 'customer' ? '👤' : '🤖';
+  console.log(`${sender} ${msg.content}`);
+});
+```
+
+---
+
+### Security
+
+- ✅ **Signature Verification** - All webhooks verified with `X-Hub-Signature-256`
+- ✅ **Token Encryption** - Access tokens stored encrypted (AES-GCM)
+- ✅ **No Token Exposure** - Tokens never returned in API responses
+- ✅ **Rate Limiting** - Prevents abuse (recommended: use Cloudflare)
+
+---
+
+### Scalability: Redis Message Queue
+
+The webhook system uses **Redis Message Queue** for handling millions of messages:
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│  Facebook   │────>│   Webhook   │────>│  Redis      │────>│   Worker    │
+│  Webhook    │     │   Handler   │     │  Queue      │     │  (3 threads)│
+└─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
+                          │                    │                    │
+                    Return 200 OK         Enqueue              Process
+                    immediately           message              message
+                    (< 100ms)             (< 10ms)            (async)
+```
+
+**Benefits:**
+- ✅ **No Timeouts** - Returns 200 OK immediately
+- ✅ **Handles Millions** - Queue can buffer millions of messages
+- ✅ **Retry Logic** - Failed messages automatically retried (3 attempts)
+- ✅ **Dead Letter Queue** - Failed messages stored for analysis
+- ✅ **Scalable Workers** - Multiple worker goroutines process in parallel
+
+**Queue Stats Endpoint:**
+```bash
+GET /api/v1/webhooks/stats
+
+Response:
+{
+  "queue_length": 150,
+  "dead_letter_length": 2,
+  "delayed_length": 5,
+  "timestamp": "2025-12-04T10:00:00Z"
+}
+```
+
+---
+
+## Orders (E-Commerce)
+
+### 🛒 Order Management System
+
+Orders can be created automatically by the AI chatbot or manually via API. The system supports the full order lifecycle from creation to delivery.
+
+**Order Sources:**
+- 🤖 **AI Chatbot** - Auto-created when customer confirms order via chat
+- 📱 **API** - Created manually through the API
+- 🌐 **Website** - Future integration
+
+**Order States:**
+```
+pending → confirmed → payment_pending → paid → preparing → ready_for_pickup → in_delivery → delivered
+                                    ↓                                              ↓
+                              cancelled                                        failed
+```
+
+---
+
+### List Orders
+
+Get all orders for a brand.
+
+**Endpoint:** `GET /brands/:id/orders`
 
 **Parameters:**
 - `:id` - Brand UUID or "current"
+
+**Query Parameters:**
+- `status` (optional) - Filter by status
+- `platform` (optional) - Filter by platform (facebook, api, etc.)
+- `limit` (optional) - Max results (default: 50)
+- `offset` (optional) - Pagination offset
+
+**Examples:**
+```bash
+# Get all orders
+GET /brands/current/orders
+
+# Get only pending orders
+GET /brands/current/orders?status=pending
+
+# Get orders from Facebook chatbot
+GET /brands/current/orders?platform=facebook
+```
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "order-uuid",
+      "order_number": "ORD-20251204-a1b2c",
+      "brand_id": "brand-uuid",
+      "customer_name": "John Doe",
+      "customer_phone": "+8562099999999",
+      "customer_address": "123 Main St, Vientiane",
+      "platform": "facebook",
+      "status": "pending",
+      "payment_method": "cod",
+      "subtotal": 70000,
+      "delivery_fee": 15000,
+      "total": 85000,
+      "currency": "LAK",
+      "items": [
+        {
+          "id": "item-uuid",
+          "product_name": "Caramel Latte",
+          "quantity": 2,
+          "unit_price": 35000,
+          "total_price": 70000
+        }
+      ],
+      "created_at": "2025-12-04T10:00:00Z"
+    }
+  ],
+  "count": 15
+}
+```
+
+---
+
+### Get Order Statistics
+
+Get order statistics for a brand.
+
+**Endpoint:** `GET /brands/:id/orders/stats`
+
+**Response:** `200 OK`
+```json
+{
+  "total_orders": 150,
+  "pending_orders": 12,
+  "completed_orders": 120,
+  "cancelled_orders": 18,
+  "total_revenue": 12500000,
+  "today_orders": 8,
+  "today_revenue": 680000
+}
+```
+
+---
+
+### Create Order
+
+Create a new order manually.
+
+**Endpoint:** `POST /orders`
 
 **Headers:**
 ```
@@ -3021,46 +3453,606 @@ Content-Type: application/json
 **Request:**
 ```json
 {
-  "plan": "premium",
-  "billing_cycle": "monthly"
+  "brand_id": "brand-uuid",
+  "customer_name": "John Doe",
+  "customer_phone": "+8562099999999",
+  "customer_address": "123 Main St, Vientiane",
+  "platform": "api",
+  "payment_method": "cod",
+  "delivery_fee": 15000,
+  "currency": "LAK",
+  "items": [
+    {
+      "product_id": "product-uuid",
+      "product_name": "Caramel Latte",
+      "quantity": 2,
+      "unit_price": 35000
+    }
+  ],
+  "notes": "Extra sugar please"
 }
 ```
 
-**Plans:**
-- `basic` - Basic features
-- `premium` - Premium features  
-- `enterprise` - Enterprise features
+**Response:** `201 Created`
+```json
+{
+  "id": "order-uuid",
+  "order_number": "ORD-20251204-a1b2c",
+  "status": "pending",
+  "total": 85000,
+  "currency": "LAK",
+  "items": [...],
+  "created_at": "2025-12-04T10:00:00Z"
+}
+```
 
-**Billing Cycles:**
-- `monthly` - Billed monthly
-- `yearly` - Billed yearly (discounted)
+---
+
+### Get Order
+
+Get details of a specific order.
+
+**Endpoint:** `GET /orders/:order_id`
 
 **Response:** `200 OK`
 ```json
 {
-  "checkout_url": "https://payment.phajay.com/checkout/...",
-  "session_id": "session-id",
-  "amount": 2999,
-  "currency": "USD"
+  "id": "order-uuid",
+  "order_number": "ORD-20251204-a1b2c",
+  "brand_id": "brand-uuid",
+  "conversation_id": "conv-uuid",
+  "customer_name": "John Doe",
+  "customer_phone": "+8562099999999",
+  "customer_address": "123 Main St, Vientiane",
+  "platform": "facebook",
+  "status": "paid",
+  "payment_method": "bcel_onepay",
+  "subtotal": 70000,
+  "delivery_fee": 15000,
+  "discount": 0,
+  "tax": 0,
+  "total": 85000,
+  "currency": "LAK",
+  "payment_reference": "BCEL123456",
+  "paid_at": "2025-12-04T10:15:00Z",
+  "delivery_provider": "lalamove",
+  "delivery_tracking_id": "LAL123456",
+  "estimated_delivery": "2025-12-04T11:00:00Z",
+  "items": [...],
+  "status_history": [
+    {
+      "from_status": "",
+      "to_status": "pending",
+      "changed_by": "system",
+      "created_at": "2025-12-04T10:00:00Z"
+    },
+    {
+      "from_status": "pending",
+      "to_status": "paid",
+      "changed_by": "system",
+      "notes": "Payment confirmed via BCEL OnePay",
+      "created_at": "2025-12-04T10:15:00Z"
+    }
+  ],
+  "created_at": "2025-12-04T10:00:00Z"
+}
+```
+
+---
+
+### Update Order
+
+Update order details.
+
+**Endpoint:** `PUT /orders/:order_id`
+
+**Request:**
+```json
+{
+  "customer_address": "456 New Address, Vientiane",
+  "delivery_fee": 20000,
+  "notes": "Updated notes"
+}
+```
+
+**Response:** `200 OK` - Returns updated order
+
+**Note:** Cannot update delivered or cancelled orders.
+
+---
+
+### Update Order Status
+
+Change order status (with validation).
+
+**Endpoint:** `PATCH /orders/:order_id/status`
+
+**Request:**
+```json
+{
+  "status": "paid",
+  "notes": "Payment confirmed via BCEL OnePay"
+}
+```
+
+**Valid Status Transitions:**
+```
+pending → confirmed, payment_pending, cancelled
+confirmed → payment_pending, paid, cancelled
+payment_pending → paid, cancelled
+paid → preparing, refunded
+preparing → ready_for_pickup, in_delivery
+ready_for_pickup → in_delivery
+in_delivery → delivered, failed
+failed → in_delivery, cancelled, refunded
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "order-uuid",
+  "status": "paid",
+  "paid_at": "2025-12-04T10:15:00Z",
+  ...
+}
+```
+
+**Errors:**
+- `400` - Invalid status transition
+
+---
+
+### Cancel Order
+
+Cancel an order.
+
+**Endpoint:** `POST /orders/:order_id/cancel`
+
+**Request:**
+```json
+{
+  "reason": "Customer requested cancellation"
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "order-uuid",
+  "status": "cancelled",
+  "cancel_reason": "Customer requested cancellation",
+  "cancelled_by": "admin",
+  "cancelled_at": "2025-12-04T10:30:00Z"
+}
+```
+
+**Note:** Can only cancel pending, confirmed, or payment_pending orders.
+
+---
+
+### Delete Order
+
+Delete an order (only pending or cancelled).
+
+**Endpoint:** `DELETE /orders/:order_id`
+
+**Response:** `204 No Content`
+
+**Note:** Can only delete pending or cancelled orders.
+
+---
+
+### Order Status Values
+
+| Status | Description |
+|--------|-------------|
+| `pending` | Order created, awaiting confirmation |
+| `confirmed` | Order confirmed by customer |
+| `payment_pending` | Awaiting payment |
+| `paid` | Payment received |
+| `preparing` | Being prepared |
+| `ready_for_pickup` | Ready for delivery pickup |
+| `in_delivery` | Out for delivery |
+| `delivered` | Successfully delivered |
+| `cancelled` | Cancelled by customer or admin |
+| `refunded` | Payment refunded |
+| `failed` | Delivery failed |
+
+---
+
+### Payment Methods
+
+| Method | Description |
+|--------|-------------|
+| `cod` | Cash on Delivery |
+| `bcel_onepay` | BCEL OnePay (Laos) |
+| `promptpay` | PromptPay (Thailand) |
+| `bank_transfer` | Bank transfer |
+| `qr` | Generic QR payment |
+| `pending` | Not yet selected |
+
+---
+
+### AI Chatbot Order Flow
+
+When a customer orders via AI chatbot:
+
+```
+1. Customer: "ສັ່ງ 2 ແກ້ວ" (Order 2 cups)
+   AI: Detects order intent
+   
+2. AI: "ກະລຸນາສົ່ງທີ່ຢູ່ ແລະ ເບີໂທ"
+   (Please send address and phone)
+   
+3. Customer: "ບ້ານດົງໂດກ 020xxxxxxxx"
+   AI: Extracts address and phone
+   
+4. AI creates order automatically:
+   {
+     "conversation_id": "conv-uuid",
+     "customer_phone": "020xxxxxxxx",
+     "customer_address": "ບ້ານດົງໂດກ",
+     "platform": "facebook",
+     "status": "pending",
+     "items": [...]
+   }
+   
+5. AI: "ສັ່ງແລ້ວ! ລວມ 85,000 ກີບ
+        ຈ່າຍເງິນຜ່ານ BCEL OnePay: [link]"
+```
+
+---
+
+## Payments
+
+### 💳 Payment Integration - Phapay (Laos)
+
+The payment system integrates with **Phapay** payment gateway for Laos, supporting:
+- **BCEL OnePay** - Most popular in Laos
+- **LDB** - Lao Development Bank
+- **JDB** - Joint Development Bank
+- **APB** - Agricultural Promotion Bank
+- **LVB** - Lao-Viet Bank
+- **Phongsavanh Bank**
+- **BIC Lao**
+
+**Payment Flow:**
+1. Create payment request for order
+2. Redirect customer to payment URL or show QR code
+3. Customer completes payment on Phapay
+4. Phapay sends webhook notification
+5. Order status automatically updated to "paid"
+
+---
+
+### Create Order Payment ⭐ **NEW**
+
+Create a payment request for an order. Returns payment URL and QR code for customer.
+
+**Endpoint:** `POST /orders/:order_id/payments`
+
+**Parameters:**
+- `:order_id` - Order UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request (Optional):**
+```json
+{
+  "provider": "phapay"
+}
+```
+
+**Provider Options:**
+- `phapay` (default) - Phapay payment gateway
+- `bcel_onepay` - BCEL OnePay direct
+- `cod` - Cash on delivery (no payment URL)
+
+**Response:** `201 Created`
+```json
+{
+  "payment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "transaction_ref": "PAY-20251204-143025-a1b2c3d4",
+  "order_id": "550e8400-e29b-41d4-a716-446655440000",
+  "order_number": "ORD-20251204-abc12",
+  "amount": 125000.00,
+  "currency": "LAK",
+  "payment_url": "https://api.phajay.co/pay/INV_a1b2c3d4",
+  "qr_code_url": "https://api.phajay.co/qr/INV_a1b2c3d4.png",
+  "qr_code_data": "00020101021229390016...",
+  "expires_at": "2025-12-04T15:00:25Z",
+  "status": "pending",
+  "provider": "phapay"
 }
 ```
 
 **Usage:**
-1. Create checkout session
-2. Redirect user to `checkout_url`
-3. User completes payment
-4. Phajay sends webhook to your server
-5. Subscription is activated
+1. Call this endpoint to get payment URL
+2. Redirect customer to `payment_url` or display `qr_code_url`
+3. Customer completes payment
+4. Webhook updates order status automatically
+5. Or poll `GET /payments/:payment_id` for status
+
+**Re-using Existing Payment:**
+If a pending payment exists for the order (not expired), it returns the existing payment instead of creating a new one.
 
 **Errors:**
-- `400` - Invalid plan or billing cycle
+- `400` - Order cannot accept payment in current status
 - `401` - Unauthorized
-- `404` - Brand not found
-- `500` - Failed to create checkout
+- `404` - Order not found or access denied
+- `500` - Failed to create payment
 
 ---
 
-### Get Subscription Status
+### Get Payment Status ⭐ **NEW**
+
+Get current status of a payment. Checks real-time status with Phapay if payment is pending.
+
+**Endpoint:** `GET /payments/:payment_id`
+
+**Parameters:**
+- `:payment_id` - Payment UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440001",
+  "transaction_ref": "PAY-20251204-143025-a1b2c3d4",
+  "order_id": "550e8400-e29b-41d4-a716-446655440000",
+  "provider": "phapay",
+  "invoice_id": "INV_a1b2c3d4",
+  "amount": 125000.00,
+  "currency": "LAK",
+  "status": "paid",
+  "payment_url": "https://api.phajay.co/pay/INV_a1b2c3d4",
+  "paid_at": "2025-12-04T14:35:00Z",
+  "fee": 1250.00,
+  "customer_name": "ສົມຈິດ ວິໄລພັນ",
+  "customer_phone": "+8562098765432",
+  "created_at": "2025-12-04T14:30:25Z",
+  "updated_at": "2025-12-04T14:35:00Z"
+}
+```
+
+**Payment Statuses:**
+| Status | Description |
+|--------|-------------|
+| `pending` | Payment created, waiting for customer |
+| `processing` | Payment being processed |
+| `paid` | Payment successful ✅ |
+| `failed` | Payment failed |
+| `expired` | Payment link expired (30 min default) |
+| `cancelled` | Payment cancelled by user or admin |
+| `refunded` | Payment fully refunded |
+| `partial` | Payment partially refunded |
+
+**Errors:**
+- `400` - Invalid payment ID format
+- `401` - Unauthorized
+- `404` - Payment not found or access denied
+
+---
+
+### List Order Payments ⭐ **NEW**
+
+List all payment attempts for an order.
+
+**Endpoint:** `GET /orders/:order_id/payments`
+
+**Parameters:**
+- `:order_id` - Order UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440002",
+      "transaction_ref": "PAY-20251204-143025-a1b2c3d4",
+      "provider": "phapay",
+      "amount": 125000.00,
+      "currency": "LAK",
+      "status": "paid",
+      "paid_at": "2025-12-04T14:35:00Z",
+      "created_at": "2025-12-04T14:30:25Z"
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440001",
+      "transaction_ref": "PAY-20251204-140000-x1y2z3w4",
+      "provider": "phapay",
+      "amount": 125000.00,
+      "currency": "LAK",
+      "status": "expired",
+      "created_at": "2025-12-04T14:00:00Z"
+    }
+  ],
+  "count": 2
+}
+```
+
+**Errors:**
+- `400` - Invalid order ID format
+- `401` - Unauthorized
+- `404` - Order not found or access denied
+
+---
+
+### Refund Payment ⭐ **NEW**
+
+Refund a payment (full or partial).
+
+**Endpoint:** `POST /payments/:payment_id/refund`
+
+**Parameters:**
+- `:payment_id` - Payment UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "amount": 50000.00,
+  "reason": "Customer returned item"
+}
+```
+
+**Fields:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `amount` | number | No | Refund amount. Omit for full refund |
+| `reason` | string | Yes | Reason for refund |
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Refund processed successfully",
+  "refund_ref": "REF_e5f6g7h8",
+  "refund_amount": 50000.00,
+  "payment": {
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "status": "partial",
+    "amount": 125000.00,
+    "refund_amount": 50000.00,
+    "refund_reason": "Customer returned item",
+    "refunded_at": "2025-12-04T15:00:00Z"
+  }
+}
+```
+
+**Refund Rules:**
+- Can only refund `paid` payments
+- Partial refunds allowed (specify `amount`)
+- Full refund if `amount` is omitted
+- Cannot refund more than original amount
+- Order status updated to `refunded` after full refund
+
+**Errors:**
+- `400` - Cannot refund in current status / amount exceeds available
+- `401` - Unauthorized
+- `404` - Payment not found or access denied
+- `500` - Refund processing failed
+
+---
+
+### Cancel Payment ⭐ **NEW**
+
+Cancel a pending payment.
+
+**Endpoint:** `POST /payments/:payment_id/cancel`
+
+**Parameters:**
+- `:payment_id` - Payment UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Payment cancelled successfully",
+  "payment": {
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "status": "cancelled",
+    "cancelled_at": "2025-12-04T14:45:00Z"
+  }
+}
+```
+
+**Cancel Rules:**
+- Can only cancel `pending` or `processing` payments
+- Order status reverts to `pending` after cancellation
+- Customer can create new payment request
+
+**Errors:**
+- `400` - Cannot cancel in current status
+- `401` - Unauthorized
+- `404` - Payment not found or access denied
+
+---
+
+### Phapay Webhook ⭐ **UPDATED**
+
+Handle payment webhooks from Phapay (server-to-server). Called automatically when payment status changes.
+
+**Endpoint:** `POST /webhooks/phapay`
+
+**Headers:**
+```
+X-Phapay-Signature: hmac-sha256-signature
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "event": "payment.success",
+  "invoice_id": "INV_a1b2c3d4",
+  "transaction_id": "TXN_123456789",
+  "order_id": "550e8400-e29b-41d4-a716-446655440000",
+  "merchant_id": "your-merchant-id",
+  "amount": 125000.00,
+  "currency": "LAK",
+  "status": "paid",
+  "paid_amount": 125000.00,
+  "paid_at": "2025-12-04T14:35:00Z",
+  "payment_method": "bcel_onepay",
+  "fee": 1250.00,
+  "timestamp": "2025-12-04T14:35:01Z",
+  "signature": "hmac-sha256-signature"
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Webhook processed successfully"
+}
+```
+
+**Webhook Events:**
+| Event | Description | Action |
+|-------|-------------|--------|
+| `payment.success` | Payment completed | Order → `paid` |
+| `payment.failed` | Payment failed | Payment → `failed` |
+| `payment.expired` | Payment link expired | Payment → `expired` |
+| `payment.cancelled` | Payment cancelled | Payment → `cancelled` |
+| `refund.completed` | Refund processed | Payment → `refunded`/`partial` |
+
+**Security:**
+- Signature verified using HMAC-SHA256 with webhook secret
+- Idempotent (duplicate webhooks safely ignored)
+- Stores raw webhook payload for audit
+
+**Automatic Actions on Payment Success:**
+1. Payment status → `paid`
+2. Order status → `paid`
+3. Order `paid_at` timestamp set
+4. Status history entry created
+5. Ready for preparation/delivery
+
+---
+
+### Get Subscription Status (Legacy)
 
 Get current subscription status for a brand.
 
@@ -3077,76 +4069,428 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 **Response:** `200 OK`
 ```json
 {
-  "brand_id": "550e8400-e29b-41d4-a716-446655440000",
   "subscription_status": "active",
-  "plan": "premium",
-  "billing_cycle": "monthly",
-  "current_period_end": "2025-12-27T00:00:00Z",
-  "cancel_at_period_end": false
+  "subscription_expiry": "2025-12-27T00:00:00Z",
+  "payments": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440001",
+      "transaction_ref": "PAY-20251127-100000-abcd1234",
+      "provider": "phapay",
+      "amount": 29.00,
+      "currency": "USD",
+      "status": "paid",
+      "created_at": "2025-11-27T10:00:00Z",
+      "paid_at": "2025-11-27T10:05:00Z"
+    }
+  ]
 }
 ```
-
-**Subscription Status:**
-- `trial` - Free trial period
-- `active` - Active subscription
-- `past_due` - Payment failed
-- `canceled` - Subscription canceled
-- `expired` - Trial or subscription expired
-
-**Errors:**
-- `400` - Invalid brand ID
-- `401` - Unauthorized
-- `404` - Brand not found
-- `500` - Failed to fetch subscription
 
 ---
 
-### Phajay Webhook
+### Payment Configuration
 
-Handle payment webhooks from Phajay (server-to-server).
+**Environment Variables:**
+```bash
+# Phapay Configuration
+PHAPAY_BASE_URL=https://api.phajay.co/v1
+PHAPAY_MERCHANT_ID=your-merchant-id
+PHAPAY_API_KEY=your-api-key
+PHAPAY_API_SECRET=your-api-secret
+PHAPAY_WEBHOOK_SECRET=your-webhook-secret
+PHAPAY_CALLBACK_URL=https://your-api.com/api/v1/webhooks/phapay
+PHAPAY_SUCCESS_URL=https://your-app.com/payment/success
+PHAPAY_CANCEL_URL=https://your-app.com/payment/cancel
+```
 
-**Endpoint:** `POST /webhooks/phajay`
+**Testing Without Phapay:**
+If Phapay is not configured, the system automatically creates mock payments:
+- Mock payment URLs (sandbox)
+- Mock QR codes
+- Use `GET /payments/:payment_id` to manually check status
+- Update order status manually for testing
+
+---
+
+## Analytics Dashboard
+
+### 📊 Business Intelligence & Metrics
+
+The Analytics API provides comprehensive business metrics for your dashboard. Track conversations, revenue, content performance, and more.
+
+**Available Analytics:**
+- 🎯 **Overview** - Dashboard summary with key metrics
+- 💬 **Conversations** - AI chatbot performance metrics
+- 💰 **Payments** - Revenue and transaction analytics
+- 📝 **Content** - Posts and content plan metrics
+
+---
+
+### Get Overview Analytics ⭐ **NEW**
+
+Get a comprehensive dashboard summary with all key metrics.
+
+**Endpoint:** `GET /brands/:id/analytics/overview`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
 
 **Headers:**
 ```
-X-Phajay-Signature: webhook-signature
-Content-Type: application/json
-```
-
-**Request:**
-```json
-{
-  "event": "payment.succeeded",
-  "data": {
-    "session_id": "session-id",
-    "amount": 2999,
-    "currency": "USD",
-    "metadata": {
-      "brand_id": "550e8400-e29b-41d4-a716-446655440000",
-      "user_id": "32b84601-0324-4f6e-8222-eea39690c7f7"
-    }
-  }
-}
+Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
 **Response:** `200 OK`
 ```json
 {
-  "received": true
+  "total_orders": 150,
+  "today_orders": 12,
+  "pending_orders": 8,
+  "completed_orders": 120,
+  "total_revenue": 12500000,
+  "today_revenue": 850000,
+  "month_revenue": 8500000,
+  "currency": "LAK",
+  "total_conversations": 450,
+  "active_conversations": 25,
+  "today_conversations": 15,
+  "total_messages": 2500,
+  "total_posts": 180,
+  "draft_posts": 30,
+  "approved_posts": 50,
+  "posted_posts": 100,
+  "total_plans": 6,
+  "total_products": 25,
+  "active_products": 20,
+  "period_start": "2025-12-01T00:00:00Z",
+  "period_end": "2025-12-04T14:00:00Z",
+  "generated_at": "2025-12-04T14:00:00Z"
 }
 ```
 
-**Events:**
-- `payment.succeeded` - Payment completed
-- `payment.failed` - Payment failed
-- `subscription.created` - Subscription created
-- `subscription.updated` - Subscription updated
-- `subscription.canceled` - Subscription canceled
+**Use Case:**
+- Main dashboard cards
+- Quick business overview
+- Real-time KPIs
 
-**Security:**
-- Signature is verified using webhook secret
-- Only accepts requests from Phajay IPs
-- Idempotent (duplicate webhooks ignored)
+**Errors:**
+- `400` - Invalid brand ID
+- `401` - Unauthorized
+- `404` - Brand not found
+
+---
+
+### Get Conversation Analytics ⭐ **NEW**
+
+Get detailed AI chatbot and conversation metrics.
+
+**Endpoint:** `GET /brands/:id/analytics/conversations`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "total_conversations": 450,
+  "active_conversations": 25,
+  "new_conversations": 85,
+  "total_messages": 2500,
+  "customer_messages": 1400,
+  "ai_messages": 1100,
+  "avg_messages_per_conversation": 5.56,
+  "language_distribution": {
+    "lo": 250,
+    "th": 120,
+    "en": 80
+  },
+  "state_distribution": {
+    "new": 50,
+    "browsing": 80,
+    "interested": 120,
+    "order_created": 100,
+    "paid": 60,
+    "completed": 40
+  },
+  "platform_distribution": {
+    "facebook": 380,
+    "messenger": 50,
+    "tiktok": 20
+  },
+  "daily_conversations": [
+    {"date": "2025-11-28", "count": 15},
+    {"date": "2025-11-29", "count": 18},
+    {"date": "2025-11-30", "count": 12},
+    {"date": "2025-12-01", "count": 20},
+    {"date": "2025-12-02", "count": 22},
+    {"date": "2025-12-03", "count": 25},
+    {"date": "2025-12-04", "count": 18}
+  ],
+  "daily_messages": [
+    {"date": "2025-11-28", "count": 85},
+    {"date": "2025-11-29", "count": 92},
+    {"date": "2025-11-30", "count": 78},
+    {"date": "2025-12-01", "count": 105},
+    {"date": "2025-12-02", "count": 112},
+    {"date": "2025-12-03", "count": 130},
+    {"date": "2025-12-04", "count": 95}
+  ],
+  "period_start": "2025-11-28T00:00:00Z",
+  "period_end": "2025-12-04T14:00:00Z",
+  "generated_at": "2025-12-04T14:00:00Z"
+}
+```
+
+**Metrics Explained:**
+| Metric | Description |
+|--------|-------------|
+| `active_conversations` | Conversations with messages in last 24h |
+| `new_conversations` | Conversations created in period (7 days) |
+| `avg_messages_per_conversation` | Average messages per conversation |
+| `language_distribution` | Messages by detected language (lo, th, en) |
+| `state_distribution` | Conversations by current state |
+| `platform_distribution` | Conversations by source platform |
+| `daily_conversations` | New conversations per day (7 days) |
+| `daily_messages` | Messages sent per day (7 days) |
+
+**Use Case:**
+- AI chatbot performance dashboard
+- Language support planning
+- Customer engagement tracking
+- Platform ROI analysis
+
+**Errors:**
+- `400` - Invalid brand ID
+- `401` - Unauthorized
+- `404` - Brand not found
+
+---
+
+### Get Payment Analytics ⭐ **NEW**
+
+Get detailed revenue and payment transaction metrics.
+
+**Endpoint:** `GET /brands/:id/analytics/payments`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "total_revenue": 12500000,
+  "today_revenue": 850000,
+  "week_revenue": 4500000,
+  "month_revenue": 8500000,
+  "currency": "LAK",
+  "total_transactions": 180,
+  "successful_payments": 150,
+  "failed_payments": 20,
+  "pending_payments": 8,
+  "refunded_payments": 2,
+  "success_rate": 88.24,
+  "avg_order_value": 83333.33,
+  "total_refunded": 250000,
+  "total_fees": 125000,
+  "provider_distribution": {
+    "phapay": 120,
+    "bcel_onepay": 40,
+    "cod": 20
+  },
+  "status_distribution": {
+    "paid": 150,
+    "pending": 8,
+    "failed": 20,
+    "refunded": 2
+  },
+  "daily_revenue": [
+    {"date": "2025-11-28", "revenue": 650000, "count": 8},
+    {"date": "2025-11-29", "revenue": 720000, "count": 9},
+    {"date": "2025-11-30", "revenue": 580000, "count": 7},
+    {"date": "2025-12-01", "revenue": 850000, "count": 10},
+    {"date": "2025-12-02", "revenue": 920000, "count": 11},
+    {"date": "2025-12-03", "revenue": 780000, "count": 9},
+    {"date": "2025-12-04", "revenue": 850000, "count": 10}
+  ],
+  "daily_transactions": [
+    {"date": "2025-11-28", "count": 10},
+    {"date": "2025-11-29", "count": 12},
+    {"date": "2025-11-30", "count": 8},
+    {"date": "2025-12-01", "count": 13},
+    {"date": "2025-12-02", "count": 15},
+    {"date": "2025-12-03", "count": 11},
+    {"date": "2025-12-04", "count": 12}
+  ],
+  "period_start": "2025-11-28T00:00:00Z",
+  "period_end": "2025-12-04T14:00:00Z",
+  "generated_at": "2025-12-04T14:00:00Z"
+}
+```
+
+**Metrics Explained:**
+| Metric | Description |
+|--------|-------------|
+| `total_revenue` | All-time revenue from successful payments |
+| `today_revenue` | Revenue from today's payments |
+| `week_revenue` | Revenue from last 7 days |
+| `month_revenue` | Revenue from current month |
+| `success_rate` | Percentage of successful payments |
+| `avg_order_value` | Average payment amount |
+| `total_refunded` | Total amount refunded |
+| `total_fees` | Payment gateway fees |
+| `provider_distribution` | Payments by provider (phapay, bcel, cod) |
+| `daily_revenue` | Revenue per day with transaction count |
+
+**Use Case:**
+- Revenue dashboard
+- Payment success monitoring
+- Provider performance comparison
+- Financial reporting
+
+**Errors:**
+- `400` - Invalid brand ID
+- `401` - Unauthorized
+- `404` - Brand not found
+
+---
+
+### Get Content Analytics ⭐ **NEW**
+
+Get detailed content and post performance metrics.
+
+**Endpoint:** `GET /brands/:id/analytics/content`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "total_posts": 180,
+  "draft_posts": 30,
+  "approved_posts": 50,
+  "posted_posts": 100,
+  "failed_posts": 0,
+  "paused_posts": 0,
+  "total_plans": 6,
+  "completed_plans": 5,
+  "generating_plans": 0,
+  "queued_plans": 0,
+  "failed_plans": 1,
+  "ai_generated_posts": 150,
+  "manual_posts": 30,
+  "ai_percentage": 83.33,
+  "platform_distribution": {
+    "facebook": 100,
+    "instagram": 50,
+    "tiktok": 30
+  },
+  "theme_distribution": {
+    "product_highlights": 60,
+    "tips": 45,
+    "brand_story": 30,
+    "promotional": 15
+  },
+  "status_distribution": {
+    "draft": 30,
+    "approved": 50,
+    "posted": 100
+  },
+  "daily_posts": [
+    {"date": "2025-11-28", "count": 5},
+    {"date": "2025-11-29", "count": 8},
+    {"date": "2025-11-30", "count": 3},
+    {"date": "2025-12-01", "count": 10},
+    {"date": "2025-12-02", "count": 12},
+    {"date": "2025-12-03", "count": 7},
+    {"date": "2025-12-04", "count": 6}
+  ],
+  "period_start": "2025-11-28T00:00:00Z",
+  "period_end": "2025-12-04T14:00:00Z",
+  "generated_at": "2025-12-04T14:00:00Z"
+}
+```
+
+**Metrics Explained:**
+| Metric | Description |
+|--------|-------------|
+| `total_posts` | All posts for the brand |
+| `draft_posts` | Posts awaiting approval |
+| `approved_posts` | Posts approved, waiting to be posted |
+| `posted_posts` | Successfully published posts |
+| `ai_generated_posts` | Posts created by AI content plans |
+| `manual_posts` | Posts created manually |
+| `ai_percentage` | % of posts that are AI-generated |
+| `platform_distribution` | Posts by target platform |
+| `theme_distribution` | AI posts by content theme |
+| `daily_posts` | Posts created per day (7 days) |
+
+**Use Case:**
+- Content calendar overview
+- AI vs manual content ratio
+- Platform content distribution
+- Content plan performance
+
+**Errors:**
+- `400` - Invalid brand ID
+- `401` - Unauthorized
+- `404` - Brand not found
+
+---
+
+### Frontend Dashboard Example
+
+```javascript
+// Fetch all analytics for dashboard
+const fetchDashboardData = async (brandId = 'current') => {
+  const headers = { 'Authorization': `Bearer ${token}` };
+  
+  // Fetch all analytics in parallel
+  const [overview, conversations, payments, content] = await Promise.all([
+    fetch(`/api/v1/brands/${brandId}/analytics/overview`, { headers }).then(r => r.json()),
+    fetch(`/api/v1/brands/${brandId}/analytics/conversations`, { headers }).then(r => r.json()),
+    fetch(`/api/v1/brands/${brandId}/analytics/payments`, { headers }).then(r => r.json()),
+    fetch(`/api/v1/brands/${brandId}/analytics/content`, { headers }).then(r => r.json())
+  ]);
+  
+  return { overview, conversations, payments, content };
+};
+
+// Example: Display revenue chart
+const displayRevenueChart = (payments) => {
+  const chartData = payments.daily_revenue.map(d => ({
+    date: d.date,
+    revenue: d.revenue,
+    transactions: d.count
+  }));
+  
+  // Render chart with your favorite library (Chart.js, Recharts, etc.)
+  renderChart(chartData);
+};
+
+// Example: Display key metrics cards
+const displayMetricCards = (overview) => {
+  console.log(`💰 Total Revenue: ${overview.total_revenue.toLocaleString()} ${overview.currency}`);
+  console.log(`📦 Today Orders: ${overview.today_orders}`);
+  console.log(`💬 Active Chats: ${overview.active_conversations}`);
+  console.log(`📝 Posts: ${overview.total_posts} (${overview.posted_posts} published)`);
+};
+```
 
 ---
 
@@ -3462,6 +4806,155 @@ const createPost = async (postData) => {
 
 ## 📝 Changelog
 
+### 📊 Version 2.8.0 - Analytics Dashboard
+
+**🎯 NEW FEATURE: Business Intelligence & Analytics Dashboard**
+
+**Analytics Endpoints:**
+- 📊 **Overview** - Dashboard summary with all key metrics
+- 💬 **Conversations** - AI chatbot performance metrics
+- 💰 **Payments** - Revenue and transaction analytics
+- 📝 **Content** - Posts and content plan metrics
+
+**New Endpoints:**
+- `GET /brands/:id/analytics/overview` - Dashboard summary
+- `GET /brands/:id/analytics/conversations` - Conversation metrics
+- `GET /brands/:id/analytics/payments` - Revenue metrics
+- `GET /brands/:id/analytics/content` - Content performance
+
+**Features:**
+- 📈 Real-time metrics calculation
+- 📅 7-day time series data
+- 🌍 Language distribution (Lao, Thai, English)
+- 💳 Payment provider breakdown
+- 🎯 Platform distribution
+- 📊 Daily trends for charts
+
+---
+
+### 💳 Version 2.7.0 - Payment Integration (Phase 3)
+
+**🎯 MAJOR UPDATE: Phapay Payment Gateway Integration for Laos!**
+
+**Payment Features:**
+- 💳 **Phapay Integration** - Full payment gateway for Laos
+- 🏦 **Multiple Banks** - BCEL, LDB, JDB, APB, LVB, Phongsavanh, BIC
+- 📱 **QR Payments** - Generate QR codes for mobile payments
+- 🔗 **Payment Links** - Redirect customers to secure payment page
+- 💵 **Multi-Currency** - LAK, THB, USD support
+- 🔄 **Refunds** - Full and partial refund support
+- ❌ **Cancellation** - Cancel pending payments
+- 📡 **Webhooks** - Automatic order status updates
+
+**New Endpoints:**
+- `POST /orders/:order_id/payments` - Create payment for order
+- `GET /payments/:payment_id` - Get payment status (real-time)
+- `GET /orders/:order_id/payments` - List all payments for order
+- `POST /payments/:payment_id/refund` - Refund payment
+- `POST /payments/:payment_id/cancel` - Cancel pending payment
+- `POST /webhooks/phapay` - Receive payment notifications
+
+**Payment Flow:**
+1. Create payment → Get URL + QR code
+2. Customer pays via bank app
+3. Webhook received automatically
+4. Order status → `paid`
+5. Ready for fulfillment
+
+**Auto-Order Integration:**
+- 🤖 AI Chatbot creates order → Customer receives payment link
+- 📱 Customer scans QR or clicks link
+- ✅ Payment confirmed via webhook
+- 📦 Order ready for preparation
+
+---
+
+### 🛒 Version 2.6.0 - E-Commerce Orders (Phase 2)
+
+**🎯 MAJOR UPDATE: Order System + Redis Queue for Millions of Messages!**
+
+**Order Management:**
+- 📦 **Order Model** - Complete order lifecycle management
+- 🛍️ **Order Items** - Line items with product snapshots
+- 📜 **Status History** - Full audit trail of status changes
+- 💰 **Pricing** - Subtotal, delivery, tax, discount, total
+- 🌍 **Multi-currency** - LAK, THB, USD support
+
+**Scalability (Redis Message Queue):**
+- ⚡ **Redis Queue** - Handle millions of webhooks
+- 🔄 **Async Processing** - Non-blocking webhook handling
+- ♻️ **Auto Retry** - Failed messages retried 3 times
+- 💀 **Dead Letter Queue** - Failed messages stored for analysis
+- 📊 **Queue Stats** - Monitor queue health
+
+**AI Chatbot Integration:**
+- 🤖 **Auto Order Creation** - Orders created from chat conversations
+- 📍 **Address Extraction** - AI extracts customer info
+- 📱 **Phone Extraction** - AI extracts phone numbers
+- 🔄 **State Machine** - Conversation flows through order states
+
+**New Endpoints:**
+- `GET /brands/:id/orders` - List orders for brand
+- `GET /brands/:id/orders/stats` - Order statistics
+- `POST /orders` - Create order manually
+- `GET /orders/:id` - Get order details
+- `PUT /orders/:id` - Update order
+- `PATCH /orders/:id/status` - Update status
+- `POST /orders/:id/cancel` - Cancel order
+- `DELETE /orders/:id` - Delete order
+- `GET /webhooks/stats` - Queue statistics
+
+**New Database Tables:**
+- `orders` - Customer orders
+- `order_items` - Items in orders
+- `order_status_history` - Status change audit
+
+**Architecture:**
+```
+Webhook → Enqueue (< 100ms) → Redis → Worker (3 threads) → Process
+```
+
+---
+
+### 🤖 Version 2.5.0 - AI Chatbot (Phase 1)
+
+**🎯 NEW FEATURE: AI Sales Assistant Chatbot**
+
+The system now includes an AI-powered chatbot that automatically responds to customer messages and comments on Facebook!
+
+**What's New:**
+- 🤖 **AI Conversation Engine** - Understands customer intent and generates contextual responses
+- 🌐 **Multi-language Support** - Lao (ລາວ), Thai (ไทย), English
+- 💬 **Facebook Integration** - Responds to Messenger messages and page comments
+- 📊 **Intent Recognition** - Detects price inquiries, orders, complaints, etc.
+- 📝 **Conversation Tracking** - Full history with AI analysis
+- 🎯 **Product Awareness** - AI uses your product catalog in responses
+- 😊 **Sentiment Analysis** - Understands customer mood
+
+**New Endpoints:**
+- `GET /webhooks/facebook` - Webhook verification
+- `POST /webhooks/facebook` - Receive Facebook events
+
+**New Database Tables:**
+- `conversations` - Track customer conversations
+- `conversation_messages` - Store all messages with AI analysis
+
+**Environment Variables:**
+```bash
+FACEBOOK_APP_ID=your_app_id
+FACEBOOK_APP_SECRET=your_app_secret
+FACEBOOK_WEBHOOK_VERIFY_TOKEN=your_verify_token
+FACEBOOK_GRAPH_API_VERSION=v18.0
+```
+
+**Coming in Phase 2:**
+- 📦 Automatic order creation
+- 💳 Payment link integration (BCEL OnePay, PromptPay)
+- 🚚 Delivery system integration (Lalamove, Kerry)
+- 📱 TikTok & Instagram support
+
+---
+
 ### ⚡ Version 2.4.0 - Asynchronous Content Generation
 
 **🚀 MAJOR UPDATE: No More Timeouts!**
@@ -3637,7 +5130,7 @@ GET /content-plans/:id → 200 OK
 
 ---
 
-**Last Updated:** 2025-11-28  
-**Version:** 2.4.0 - Asynchronous Content Generation  
+**Last Updated:** 2025-12-04  
+**Version:** 2.8.0 - Analytics Dashboard  
 **Follows:** Stripe, GitHub, Shopify patterns  
-**NEW:** Async content generation (no timeouts!), real-time progress, background workers ⚡📊🔄
+**NEW:** Analytics Dashboard! 📊 Revenue charts, conversation metrics, content performance & more! 📈💰💬

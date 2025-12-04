@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/storage/secure_storage.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/secure_storage.dart';
+import '../../../../shared/widgets/app_snackbar.dart';
+import '../../../products/presentation/screens/products_screen.dart';
 import 'connect_accounts_screen.dart';
 import 'subscription_screen.dart';
 
@@ -18,7 +21,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _brandName = '';
   String _brandIndustry = '';
   String _phoneNumber = '';
-  String? _brandId;
 
   @override
   void initState() {
@@ -31,7 +33,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final phone = await storage.getPhoneNumber();
 
     try {
-      // Load current brand from API
       final dio = DioClient().dio;
       final response = await dio.get('/brands/current');
 
@@ -40,54 +41,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() {
           _phoneNumber = phone ?? '';
           _brandName = brandData['name'] ?? 'My Brand';
-          _brandIndustry = brandData['industry'] ?? '';
-          _brandId = brandData['id'];
+          _brandIndustry = brandData['industry'] ?? 'General';
         });
       }
     } catch (e) {
       print('ERROR - Loading brand info: $e');
-      // Fallback to stored phone number
       setState(() {
         _phoneNumber = phone ?? '';
         _brandName = 'My Brand';
-        _brandIndustry = '';
+        _brandIndustry = 'General';
       });
     }
   }
 
-  void _navigateToBrandProfile() {
-    if (_brandId != null) {
-      context.push('/brand/$_brandId/edit');
-    }
-  }
-
   Future<void> _logout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Log Out'),
-        content: const Text('Are you sure you want to log out?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-            ),
-            child: const Text('Log Out'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
     final storage = SecureStorage();
     await storage.clearAll();
-
     if (mounted) {
       context.go('/login');
     }
@@ -104,10 +73,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Brand Profile Card - Tappable to edit
+          // Brand Card - Tappable to edit
           Card(
             child: InkWell(
-              onTap: _navigateToBrandProfile,
+              onTap: () async {
+                await context.push('/brand/current/edit');
+                _loadUserInfo(); // Reload after edit
+              },
               borderRadius: BorderRadius.circular(12),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -131,51 +103,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text(_brandName, style: AppTextStyles.h3),
                           const SizedBox(height: 4),
                           Text(
-                            _phoneNumber,
+                            _brandIndustry,
                             style: AppTextStyles.body.copyWith(
                               color: AppColors.textSecondary,
                             ),
                           ),
-                          if (_brandIndustry.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              _brandIndustry,
-                              style: AppTextStyles.small.copyWith(
-                                color: AppColors.primary,
-                              ),
+                          Text(
+                            _phoneNumber,
+                            style: AppTextStyles.small.copyWith(
+                              color: AppColors.textSecondary,
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ),
-                    Icon(
-                      Icons.chevron_right,
-                      color: AppColors.textSecondary,
-                    ),
+                    const Icon(Icons.chevron_right,
+                        color: AppColors.textSecondary),
                   ],
                 ),
               ),
             ),
           ),
+          const SizedBox(height: 24),
+
+          // Catalog Section
+          Text('CATALOG', style: AppTextStyles.caption),
           const SizedBox(height: 8),
-          Center(
-            child: Text(
-              'Tap to edit brand profile',
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
+          _buildSettingsTile(
+            icon: Icons.inventory_2,
+            title: 'Products',
+            subtitle: 'Manage your product catalog',
+            onTap: () => context.push('/products'),
+          ),
+          _buildSettingsTile(
+            icon: Icons.photo_library,
+            title: 'Assets',
+            subtitle: 'Manage brand images',
+            onTap: () => context.push('/assets'),
           ),
           const SizedBox(height: 24),
 
-          // Brand Settings
-          Text('BRAND', style: AppTextStyles.caption),
+          // Integrations Section
+          Text('INTEGRATIONS', style: AppTextStyles.caption),
           const SizedBox(height: 8),
-
           _buildSettingsTile(
             icon: Icons.link,
-            title: 'Connect Accounts',
-            subtitle: 'Manage social media connections',
+            title: 'Social Accounts',
+            subtitle: 'Facebook, TikTok connections',
             onTap: () {
               Navigator.push(
                 context,
@@ -185,7 +159,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               );
             },
           ),
+          _buildSettingsTile(
+            icon: Icons.payment,
+            title: 'Payment Settings',
+            subtitle: 'BCEL, Phapay integration',
+            onTap: () {
+              AppSnackBar.showInfo(context, 'Payment settings coming soon');
+            },
+          ),
+          const SizedBox(height: 24),
 
+          // AI Settings Section
+          Text('AI SETTINGS', style: AppTextStyles.caption),
+          const SizedBox(height: 8),
+          _buildSettingsTile(
+            icon: Icons.smart_toy,
+            title: 'Chatbot Settings',
+            subtitle: 'Response style, operating hours',
+            onTap: () {
+              AppSnackBar.showInfo(context, 'AI settings coming soon');
+            },
+          ),
+          const SizedBox(height: 24),
+
+          // Account Section
+          Text('ACCOUNT', style: AppTextStyles.caption),
+          const SizedBox(height: 8),
           _buildSettingsTile(
             icon: Icons.diamond,
             title: 'Subscription',
@@ -199,98 +198,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
               );
             },
           ),
-
-          const SizedBox(height: 24),
-
-          // App Settings
-          Text('APP', style: AppTextStyles.caption),
-          const SizedBox(height: 8),
-
           _buildSettingsTile(
             icon: Icons.help_outline,
             title: 'Help & Support',
             subtitle: 'Get help using the app',
             onTap: () {
-              // TODO: Navigate to help screen
+              AppSnackBar.showInfo(context, 'Help center coming soon');
             },
           ),
-
           _buildSettingsTile(
             icon: Icons.info_outline,
             title: 'About',
-            subtitle: 'App information and terms',
+            subtitle: 'App version and info',
             onTap: () {
               _showAboutDialog();
             },
           ),
-
           const SizedBox(height: 24),
 
           // Logout Button
           OutlinedButton.icon(
             onPressed: _logout,
-            icon: const Icon(Icons.logout, color: Colors.red),
-            label: const Text('Log Out', style: TextStyle(color: Colors.red)),
+            icon: const Icon(Icons.logout, color: AppColors.error),
+            label:
+                const Text('Log Out', style: TextStyle(color: AppColors.error)),
             style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Colors.red),
+              side: const BorderSide(color: AppColors.error),
             ),
           ),
-
           const SizedBox(height: 32),
 
           // Version
           Center(
             child: Text(
-              'Version 1.0.0',
+              'Version 1.1.0',
               style: AppTextStyles.small.copyWith(
                 color: AppColors.textSecondary,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAboutDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.auto_awesome, color: AppColors.primary),
-            const SizedBox(width: 12),
-            const Text('Auto Brand'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'AI-powered content planning for your brand.',
-              style: AppTextStyles.body,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Version 1.0.0',
-              style: AppTextStyles.small.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '© 2025 Digital Artisan',
-              style: AppTextStyles.small.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
           ),
         ],
       ),
@@ -302,20 +247,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
-    bool highlight = false,
   }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: highlight ? AppColors.primary.withOpacity(0.1) : null,
       child: ListTile(
-        leading: Icon(icon, color: AppColors.primary),
-        title: Text(title, style: AppTextStyles.bodyMedium),
-        subtitle: Text(subtitle, style: AppTextStyles.small),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: highlight ? AppColors.primary : null,
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: AppColors.primary),
         ),
+        title: Text(title, style: AppTextStyles.bodyMedium),
+        subtitle: Text(
+          subtitle,
+          style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+        ),
+        trailing:
+            const Icon(Icons.chevron_right, color: AppColors.textSecondary),
         onTap: onTap,
+      ),
+    );
+  }
+
+  void _showAboutDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('About'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AI Business Assistant',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Your all-in-one AI-powered business management app. '
+              'Automate content creation, manage orders, and let AI handle customer conversations.',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Version 1.1.0',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }

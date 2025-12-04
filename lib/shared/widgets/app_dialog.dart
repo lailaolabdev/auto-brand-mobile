@@ -118,7 +118,9 @@ class AppDialog {
     String confirmText = 'Confirm',
     String cancelText = 'Cancel',
     DialogType type = DialogType.warning,
+    bool isDestructive = false,
   }) async {
+    final effectiveType = isDestructive ? DialogType.error : type;
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -128,7 +130,7 @@ class AppDialog {
         ),
         title: Row(
           children: [
-            _getIcon(type),
+            _getIcon(effectiveType),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -152,7 +154,9 @@ class AppDialog {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: _getButtonColor(type),
+              backgroundColor: isDestructive
+                  ? AppColors.error
+                  : _getButtonColor(effectiveType),
             ),
             child: Text(confirmText),
           ),

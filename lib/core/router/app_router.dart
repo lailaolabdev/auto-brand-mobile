@@ -5,6 +5,13 @@ import '../../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../../features/brand/presentation/screens/brand_info_screen.dart';
 import '../../features/brand/presentation/screens/brand_edit_screen.dart';
 import '../../features/brand/presentation/screens/upload_assets_screen.dart';
+import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
+import '../../features/orders/presentation/screens/orders_screen.dart';
+import '../../features/orders/presentation/screens/order_detail_screen.dart';
+import '../../features/conversations/presentation/screens/conversations_screen.dart';
+import '../../features/conversations/presentation/screens/conversation_detail_screen.dart';
+import '../../features/products/presentation/screens/products_screen.dart';
+import '../../features/products/presentation/screens/product_edit_screen.dart';
 import '../../features/plans/presentation/screens/plans_dashboard_screen.dart';
 import '../../features/plans/presentation/screens/plan_detail_screen.dart';
 import '../../features/plans/data/models/content_plan_model.dart';
@@ -22,6 +29,7 @@ import '../../features/content_planning/presentation/screens/generating_screen.d
 import '../../features/content_planning/presentation/screens/success_screen.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../storage/secure_storage.dart';
+import '../theme/app_colors.dart';
 
 class AppRouter {
   static final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -167,30 +175,74 @@ class AppRouter {
         },
       ),
 
-      // Main App with Bottom Navigation
+      // Main App with Bottom Navigation (5 tabs)
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
         builder: (context, state, child) {
           return MainScaffold(child: child);
         },
         routes: [
+          // Tab 1: Home (Dashboard)
           GoRoute(
             path: '/home',
+            builder: (context, state) => const DashboardScreen(),
+          ),
+          // Tab 2: Orders
+          GoRoute(
+            path: '/orders',
+            builder: (context, state) => const OrdersScreen(),
+          ),
+          // Tab 3: Chats (AI Conversations)
+          GoRoute(
+            path: '/chats',
+            builder: (context, state) => const ConversationsScreen(),
+          ),
+          // Tab 4: Content
+          GoRoute(
+            path: '/content',
             builder: (context, state) => const PlansDashboardScreen(),
           ),
-          GoRoute(
-            path: '/calendar',
-            builder: (context, state) => const CalendarScreen(),
-          ),
-          GoRoute(
-            path: '/assets',
-            builder: (context, state) => const AssetsScreen(),
-          ),
+          // Tab 5: More (Settings)
           GoRoute(
             path: '/more',
             builder: (context, state) => const SettingsScreen(),
           ),
         ],
+      ),
+
+      // Order Detail Route
+      GoRoute(
+        path: '/orders/:id',
+        builder: (context, state) {
+          final orderId = state.pathParameters['id'] ?? '';
+          return OrderDetailScreen(orderId: orderId);
+        },
+      ),
+
+      // Conversation Detail Route
+      GoRoute(
+        path: '/chats/:id',
+        builder: (context, state) {
+          final conversationId = state.pathParameters['id'] ?? '';
+          return ConversationDetailScreen(conversationId: conversationId);
+        },
+      ),
+
+      // Products Routes
+      GoRoute(
+        path: '/products',
+        builder: (context, state) => const ProductsScreen(),
+      ),
+      GoRoute(
+        path: '/products/new',
+        builder: (context, state) => const ProductEditScreen(),
+      ),
+      GoRoute(
+        path: '/products/:id/edit',
+        builder: (context, state) {
+          final productId = state.pathParameters['id'] ?? '';
+          return ProductEditScreen(productId: productId);
+        },
       ),
 
       // Plan Detail Route
@@ -199,7 +251,6 @@ class AppRouter {
         builder: (context, state) {
           final extra = state.extra as ContentPlanModel?;
           if (extra == null) {
-            // Fallback if no extra data provided
             return const Scaffold(
               body: Center(child: Text('Plan not found')),
             );
@@ -208,7 +259,19 @@ class AppRouter {
         },
       ),
 
-      // Detail Routes
+      // Calendar Route (accessible from content tab)
+      GoRoute(
+        path: '/calendar',
+        builder: (context, state) => const CalendarScreen(),
+      ),
+
+      // Assets Route
+      GoRoute(
+        path: '/assets',
+        builder: (context, state) => const AssetsScreen(),
+      ),
+
+      // Post Detail Route
       GoRoute(
         path: '/post/:id',
         builder: (context, state) {
@@ -229,7 +292,7 @@ class AppRouter {
   );
 }
 
-// Main scaffold with bottom navigation
+// Main scaffold with bottom navigation - 5 tabs
 class MainScaffold extends StatefulWidget {
   final Widget child;
 
@@ -249,12 +312,15 @@ class _MainScaffoldState extends State<MainScaffold> {
         context.go('/home');
         break;
       case 1:
-        context.go('/calendar');
+        context.go('/orders');
         break;
       case 2:
-        context.go('/assets');
+        context.go('/chats');
         break;
       case 3:
+        context.go('/content');
+        break;
+      case 4:
         context.go('/more');
         break;
     }
@@ -265,12 +331,14 @@ class _MainScaffoldState extends State<MainScaffold> {
     final path = GoRouterState.of(context).uri.path;
     if (path == '/home') {
       _currentIndex = 0;
-    } else if (path == '/calendar') {
+    } else if (path == '/orders') {
       _currentIndex = 1;
-    } else if (path == '/assets') {
+    } else if (path == '/chats') {
       _currentIndex = 2;
-    } else if (path == '/more') {
+    } else if (path == '/content') {
       _currentIndex = 3;
+    } else if (path == '/more') {
+      _currentIndex = 4;
     }
 
     return Scaffold(
@@ -279,21 +347,28 @@ class _MainScaffoldState extends State<MainScaffold> {
         currentIndex: _currentIndex,
         onTap: _onTap,
         type: BottomNavigationBarType.fixed,
+        selectedItemColor: AppColors.primary,
+        unselectedItemColor: AppColors.textSecondary,
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard_outlined),
-            activeIcon: Icon(Icons.dashboard),
-            label: 'Plans',
+            icon: Icon(Icons.home_outlined),
+            activeIcon: Icon(Icons.home),
+            label: 'Home',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today_outlined),
-            activeIcon: Icon(Icons.calendar_today),
-            label: 'Calendar',
+            icon: Icon(Icons.receipt_long_outlined),
+            activeIcon: Icon(Icons.receipt_long),
+            label: 'Orders',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.photo_library_outlined),
-            activeIcon: Icon(Icons.photo_library),
-            label: 'Assets',
+            icon: Icon(Icons.chat_bubble_outline),
+            activeIcon: Icon(Icons.chat_bubble),
+            label: 'Chats',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.auto_awesome_outlined),
+            activeIcon: Icon(Icons.auto_awesome),
+            label: 'Content',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.more_horiz),
