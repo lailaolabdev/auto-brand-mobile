@@ -206,7 +206,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'order' && _conversation?.orderId != null) {
-                context.push('/orders/${_conversation!.orderId}');
+                context.push('/order/${_conversation!.orderId}');
               }
             },
             itemBuilder: (context) => [
@@ -288,7 +288,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
 
   Widget _buildOrderBanner() {
     return InkWell(
-      onTap: () => context.push('/orders/${_conversation!.orderId}'),
+      onTap: () => context.push('/order/${_conversation!.orderId}'),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: AppColors.success.withOpacity(0.1),

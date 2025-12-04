@@ -18,6 +18,7 @@ import '../../features/plans/data/models/content_plan_model.dart';
 import '../../features/calendar/presentation/screens/calendar_screen.dart';
 import '../../features/assets/presentation/screens/assets_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/settings/presentation/screens/connect_accounts_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
 import '../../features/content_planning/presentation/screens/planning_intro_screen.dart';
 import '../../features/content_planning/presentation/screens/goals_screen.dart';
@@ -38,6 +39,7 @@ class AppRouter {
   static final GoRouter router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/login',
+    debugLogDiagnostics: true, // Enable debug logging
     redirect: (context, state) async {
       final storage = SecureStorage();
       final isAuthenticated = await storage.isAuthenticated();
@@ -175,6 +177,92 @@ class AppRouter {
         },
       ),
 
+      // Detail Routes BEFORE ShellRoute to avoid conflicts
+      // Order Detail Route
+      GoRoute(
+        path: '/order/:id',
+        builder: (context, state) {
+          final orderId = state.pathParameters['id'] ?? '';
+          return OrderDetailScreen(orderId: orderId);
+        },
+      ),
+
+      // Conversation Detail Route
+      GoRoute(
+        path: '/chat/:id',
+        builder: (context, state) {
+          final conversationId = state.pathParameters['id'] ?? '';
+          return ConversationDetailScreen(conversationId: conversationId);
+        },
+      ),
+
+      // Products Routes
+      GoRoute(
+        path: '/products',
+        builder: (context, state) => const ProductsScreen(),
+      ),
+
+      // Connect Accounts Route
+      GoRoute(
+        path: '/connect-accounts',
+        builder: (context, state) => const ConnectAccountsScreen(),
+      ),
+      GoRoute(
+        path: '/products/new',
+        builder: (context, state) => const ProductEditScreen(),
+      ),
+      GoRoute(
+        path: '/products/:id/edit',
+        builder: (context, state) {
+          final productId = state.pathParameters['id'] ?? '';
+          return ProductEditScreen(productId: productId);
+        },
+      ),
+
+      // Plan Detail Route
+      GoRoute(
+        path: '/plans/:id',
+        builder: (context, state) {
+          final extra = state.extra as ContentPlanModel?;
+          if (extra == null) {
+            return const Scaffold(
+              body: Center(child: Text('Plan not found')),
+            );
+          }
+          return PlanDetailScreen(plan: extra);
+        },
+      ),
+
+      // Calendar Route
+      GoRoute(
+        path: '/calendar',
+        builder: (context, state) => const CalendarScreen(),
+      ),
+
+      // Assets Route
+      GoRoute(
+        path: '/assets',
+        builder: (context, state) => const AssetsScreen(),
+      ),
+
+      // Post Detail Route
+      GoRoute(
+        path: '/post/:id',
+        builder: (context, state) {
+          final postId = state.pathParameters['id'] ?? '';
+          return PostDetailScreen(postId: postId);
+        },
+      ),
+
+      // Brand Edit Route
+      GoRoute(
+        path: '/brand/:id/edit',
+        builder: (context, state) {
+          final brandId = state.pathParameters['id'] ?? '';
+          return BrandEditScreen(brandId: brandId);
+        },
+      ),
+
       // Main App with Bottom Navigation (5 tabs)
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
@@ -208,85 +296,6 @@ class AppRouter {
             builder: (context, state) => const SettingsScreen(),
           ),
         ],
-      ),
-
-      // Order Detail Route
-      GoRoute(
-        path: '/orders/:id',
-        builder: (context, state) {
-          final orderId = state.pathParameters['id'] ?? '';
-          return OrderDetailScreen(orderId: orderId);
-        },
-      ),
-
-      // Conversation Detail Route
-      GoRoute(
-        path: '/chats/:id',
-        builder: (context, state) {
-          final conversationId = state.pathParameters['id'] ?? '';
-          return ConversationDetailScreen(conversationId: conversationId);
-        },
-      ),
-
-      // Products Routes
-      GoRoute(
-        path: '/products',
-        builder: (context, state) => const ProductsScreen(),
-      ),
-      GoRoute(
-        path: '/products/new',
-        builder: (context, state) => const ProductEditScreen(),
-      ),
-      GoRoute(
-        path: '/products/:id/edit',
-        builder: (context, state) {
-          final productId = state.pathParameters['id'] ?? '';
-          return ProductEditScreen(productId: productId);
-        },
-      ),
-
-      // Plan Detail Route
-      GoRoute(
-        path: '/plans/:id',
-        builder: (context, state) {
-          final extra = state.extra as ContentPlanModel?;
-          if (extra == null) {
-            return const Scaffold(
-              body: Center(child: Text('Plan not found')),
-            );
-          }
-          return PlanDetailScreen(plan: extra);
-        },
-      ),
-
-      // Calendar Route (accessible from content tab)
-      GoRoute(
-        path: '/calendar',
-        builder: (context, state) => const CalendarScreen(),
-      ),
-
-      // Assets Route
-      GoRoute(
-        path: '/assets',
-        builder: (context, state) => const AssetsScreen(),
-      ),
-
-      // Post Detail Route
-      GoRoute(
-        path: '/post/:id',
-        builder: (context, state) {
-          final postId = state.pathParameters['id'] ?? '';
-          return PostDetailScreen(postId: postId);
-        },
-      ),
-
-      // Brand Edit Route
-      GoRoute(
-        path: '/brand/:id/edit',
-        builder: (context, state) {
-          final brandId = state.pathParameters['id'] ?? '';
-          return BrandEditScreen(brandId: brandId);
-        },
       ),
     ],
   );

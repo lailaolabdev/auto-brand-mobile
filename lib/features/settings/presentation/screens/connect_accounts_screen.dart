@@ -57,15 +57,9 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
             .toList();
       });
     } catch (e) {
-      // Log technical details
-      print('ERROR - Loading Connections Failed: $e');
-
-      if (mounted) {
-        AppSnackBar.showError(
-          context,
-          'Unable to load connections. Please try again.',
-        );
-      }
+      // Log technical details - don't show error to user for 404 (API not ready)
+      print('ERROR - Loading Connections: $e');
+      // Silently fail - will show all platforms as "Not connected"
     } finally {
       setState(() => _isLoading = false);
     }

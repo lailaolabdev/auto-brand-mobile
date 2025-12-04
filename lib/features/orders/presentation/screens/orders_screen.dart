@@ -74,10 +74,8 @@ class _OrdersScreenState extends State<OrdersScreen>
       }
     } on DioException catch (e) {
       print('ERROR - Loading orders: $e');
-      if (mounted) {
-        AppSnackBar.showError(
-            context, e.response?.data['error'] ?? 'Failed to load orders');
-      }
+      // Don't show error for 404 - API might not be ready yet
+      // The empty state will show "No orders found" instead
       setState(() => _orders = []);
     } finally {
       if (mounted) {
@@ -175,24 +173,43 @@ class _OrdersScreenState extends State<OrdersScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.inbox_outlined, size: 64, color: AppColors.textSecondary),
-          const SizedBox(height: 16),
-          Text(
-            'No orders found',
-            style: AppTextStyles.h3.copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _selectedStatus == 'all'
-                ? 'Orders will appear here when customers place them'
-                : 'No ${_selectedStatus} orders',
-            style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child:
+                  Icon(Icons.shopping_bag, size: 64, color: AppColors.primary),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Order Management',
+              style: AppTextStyles.h2,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _selectedStatus == 'all'
+                  ? 'Orders from your AI chatbot conversations '
+                      'will appear here automatically!'
+                  : 'No ${_selectedStatus} orders at the moment',
+              style:
+                  AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/products'),
+              icon: const Icon(Icons.inventory_2),
+              label: const Text('Manage Products'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -201,7 +218,7 @@ class _OrdersScreenState extends State<OrdersScreen>
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        onTap: () => context.push('/orders/${order.id}'),
+        onTap: () => context.push('/order/${order.id}'),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -360,7 +377,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                         child: OutlinedButton.icon(
                           onPressed: () {
                             // TODO: Send payment QR
-                            context.push('/orders/${order.id}');
+                            context.push('/order/${order.id}');
                           },
                           icon: const Icon(Icons.qr_code, size: 18),
                           label: const Text('Send QR'),
@@ -370,7 +387,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                       const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () => context.push('/orders/${order.id}'),
+                        onPressed: () => context.push('/order/${order.id}'),
                         child: const Text('View'),
                       ),
                     ),

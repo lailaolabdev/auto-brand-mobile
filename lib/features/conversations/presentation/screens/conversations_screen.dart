@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
-import '../../../../shared/widgets/app_snackbar.dart';
 import '../../data/models/conversation_model.dart';
 
 class ConversationsScreen extends StatefulWidget {
@@ -73,10 +72,8 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       }
     } on DioException catch (e) {
       print('ERROR - Loading conversations: $e');
-      if (mounted) {
-        AppSnackBar.showError(context,
-            e.response?.data['error'] ?? 'Failed to load conversations');
-      }
+      // Don't show error for 404 - API might not be ready yet
+      // The empty state will show "No conversations" instead
       setState(() => _conversations = []);
     } finally {
       if (mounted) {
@@ -138,23 +135,40 @@ class _ConversationsScreenState extends State<ConversationsScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.chat_bubble_outline,
-              size: 64, color: AppColors.textSecondary),
-          const SizedBox(height: 16),
-          Text(
-            'No conversations',
-            style: AppTextStyles.h3.copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Conversations from Facebook & TikTok\nwill appear here',
-            style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.smart_toy, size: 64, color: AppColors.primary),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'AI Conversations',
+              style: AppTextStyles.h2,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'When customers message you on Facebook or TikTok, '
+              'our AI will automatically respond and help close sales!',
+              style:
+                  AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/connect-accounts'),
+              icon: const Icon(Icons.link),
+              label: const Text('Connect Social Accounts'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -163,7 +177,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: InkWell(
-        onTap: () => context.push('/chats/${convo.id}'),
+        onTap: () => context.push('/chat/${convo.id}'),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),

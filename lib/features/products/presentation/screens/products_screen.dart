@@ -44,10 +44,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       }
     } on DioException catch (e) {
       print('ERROR - Loading products: $e');
-      if (mounted) {
-        AppSnackBar.showError(
-            context, e.response?.data['error'] ?? 'Failed to load products');
-      }
+      // Don't show error for 404 - API might not be ready yet
       setState(() => _products = []);
     } finally {
       if (mounted) {
@@ -142,6 +139,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Products'),
         actions: [
           IconButton(

@@ -590,7 +590,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         title: const Text('View Conversation'),
         subtitle: const Text('See the chat with this customer'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.push('/chats/${_order!.conversationId}'),
+        onTap: () => context.push('/chat/${_order!.conversationId}'),
       ),
     );
   }

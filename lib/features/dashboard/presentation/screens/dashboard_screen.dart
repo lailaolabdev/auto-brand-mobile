@@ -19,11 +19,12 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
-  OrderStats? _stats;
+  String _currentBrandName = 'Loading...';
+
+  // Analytics data
+  Map<String, dynamic> _overview = {};
   List<OrderModel> _recentOrders = [];
   List<ConversationModel> _activeConversations = [];
-  int _scheduledPostsToday = 0;
-  String _currentBrandName = 'Loading...';
 
   @override
   void initState() {
@@ -56,22 +57,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final dio = DioClient().dio;
 
-      // Load order stats
+      // Load overview analytics using the new Analytics API
       try {
-        final statsResponse = await dio.get('/brands/current/orders/stats');
-        if (statsResponse.data != null) {
-          _stats = OrderStats.fromJson(statsResponse.data);
+        final overviewResponse =
+            await dio.get('/brands/current/analytics/overview');
+        if (overviewResponse.data != null) {
+          _overview = Map<String, dynamic>.from(overviewResponse.data);
         }
       } catch (e) {
-        print('Stats API not ready: $e');
-        _stats = OrderStats(
-          totalOrders: 0,
-          pendingOrders: 0,
-          completedOrders: 0,
-          totalRevenue: 0,
-          todayRevenue: 0,
-          todayOrders: 0,
-        );
+        print('Analytics API not ready, using fallback: $e');
+        // Fallback: try orders/stats endpoint
+        try {
+          final statsResponse = await dio.get('/brands/current/orders/stats');
+          if (statsResponse.data != null) {
+            _overview = Map<String, dynamic>.from(statsResponse.data);
+          }
+        } catch (e2) {
+          print('Stats API not ready either: $e2');
+          _overview = {
+            'total_orders': 0,
+            'pending_orders': 0,
+            'completed_orders': 0,
+            'total_revenue': 0,
+            'today_revenue': 0,
+            'today_orders': 0,
+            'active_conversations': 0,
+            'total_posts': 0,
+          };
+        }
       }
 
       // Load recent orders
@@ -85,6 +98,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       } catch (e) {
         print('Orders API not ready: $e');
+        _recentOrders = [];
       }
 
       // Load active conversations
@@ -99,18 +113,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       } catch (e) {
         print('Conversations API not ready: $e');
-      }
-
-      // Load today's scheduled posts count
-      try {
-        final today = DateTime.now();
-        final postsResponse = await dio.get(
-            '/posts?brand_id=current&date=${DateFormat('yyyy-MM-dd').format(today)}');
-        if (postsResponse.data != null && postsResponse.data['data'] != null) {
-          _scheduledPostsToday = (postsResponse.data['data'] as List).length;
-        }
-      } catch (e) {
-        print('Posts API error: $e');
+        _activeConversations = [];
       }
 
       if (mounted) {
@@ -120,16 +123,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
       print('ERROR - Loading dashboard: $e');
       if (mounted) {
         setState(() => _isLoading = false);
-        AppSnackBar.showError(context, 'Failed to load dashboard data');
       }
     }
   }
 
-  String _formatCurrency(double amount) {
-    return '₭${amount.toStringAsFixed(0).replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]},',
-        )}';
+  String _formatCurrency(dynamic amount) {
+    double value = 0;
+    if (amount is int) {
+      value = amount.toDouble();
+    } else if (amount is double) {
+      value = amount;
+    } else if (amount is String) {
+      value = double.tryParse(amount) ?? 0;
+    }
+
+    final currency = _overview['currency'] ?? 'LAK';
+    if (currency == 'LAK') {
+      return '₭${value.toStringAsFixed(0).replaceAllMapped(
+            RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+            (Match m) => '${m[1]},',
+          )}';
+    }
+    return '\$${value.toStringAsFixed(2)}';
   }
 
   @override
@@ -149,7 +164,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
             onPressed: () {
-              // TODO: Notifications
+              AppSnackBar.showInfo(context, 'Notifications coming soon');
             },
           ),
         ],
@@ -192,7 +207,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                     // Content Today
                     _buildSectionHeader(
-                      '📅 Content Today',
+                      '📅 Content',
                       onTap: () => context.go('/content'),
                     ),
                     const SizedBox(height: 12),
@@ -206,6 +221,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildRevenueCard() {
+    final todayRevenue = _overview['today_revenue'] ?? 0;
+    final todayOrders = _overview['today_orders'] ?? 0;
+    final monthRevenue =
+        _overview['month_revenue'] ?? _overview['total_revenue'] ?? 0;
+
     return Card(
       color: AppColors.primary,
       child: Padding(
@@ -228,18 +248,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              _formatCurrency(_stats?.todayRevenue ?? 0),
+              _formatCurrency(todayRevenue),
               style: AppTextStyles.h1.copyWith(
                 color: Colors.white,
                 fontSize: 32,
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              '${_stats?.todayOrders ?? 0} orders today',
-              style: AppTextStyles.body.copyWith(
-                color: Colors.white.withOpacity(0.8),
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '$todayOrders orders today',
+                  style: AppTextStyles.body.copyWith(
+                    color: Colors.white.withOpacity(0.8),
+                  ),
+                ),
+                Text(
+                  'This month: ${_formatCurrency(monthRevenue)}',
+                  style: AppTextStyles.small.copyWith(
+                    color: Colors.white.withOpacity(0.7),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -248,15 +279,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildOrderStatusCards() {
+    final pendingOrders = _overview['pending_orders'] ?? 0;
+    final completedOrders = _overview['completed_orders'] ?? 0;
+
     return Row(
       children: [
         Expanded(
           child: _buildStatusCard(
             icon: Icons.fiber_new,
             label: 'New',
-            count: _stats?.pendingOrders ?? 0,
+            count: pendingOrders,
             color: AppColors.warning,
-            onTap: () => context.go('/orders?status=pending'),
+            onTap: () => context.go('/orders'),
           ),
         ),
         const SizedBox(width: 12),
@@ -264,9 +298,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: _buildStatusCard(
             icon: Icons.restaurant,
             label: 'Preparing',
-            count: 0, // TODO: Add preparing count to stats
+            count: 0,
             color: AppColors.primary,
-            onTap: () => context.go('/orders?status=preparing'),
+            onTap: () => context.go('/orders'),
           ),
         ),
         const SizedBox(width: 12),
@@ -274,9 +308,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: _buildStatusCard(
             icon: Icons.check_circle,
             label: 'Done',
-            count: _stats?.completedOrders ?? 0,
+            count: completedOrders,
             color: AppColors.success,
-            onTap: () => context.go('/orders?status=delivered'),
+            onTap: () => context.go('/orders'),
           ),
         ),
       ],
@@ -332,6 +366,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildChatActivityCard() {
+    final activeChats =
+        _overview['active_conversations'] ?? _activeConversations.length;
+    final totalMessages = _overview['total_messages'] ?? 0;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -341,21 +379,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 _buildChatStat(
                   icon: Icons.chat_bubble,
-                  value: '${_activeConversations.length}',
+                  value: '$activeChats',
                   label: 'Active Chats',
                   color: AppColors.success,
                 ),
                 const SizedBox(width: 24),
                 _buildChatStat(
                   icon: Icons.smart_toy,
-                  value: '0', // TODO: Add AI reply count
-                  label: 'AI Replies',
+                  value: '$totalMessages',
+                  label: 'Messages',
                   color: AppColors.primary,
                 ),
                 const SizedBox(width: 24),
                 _buildChatStat(
                   icon: Icons.shopping_cart,
-                  value: '0', // TODO: Add orders from chat count
+                  value: '${_overview['today_orders'] ?? 0}',
                   label: 'Orders',
                   color: AppColors.secondary,
                 ),
@@ -398,7 +436,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: InkWell(
-        onTap: () => context.push('/chats/${convo.id}'),
+        onTap: () => context.push('/chat/${convo.id}'),
         child: Row(
           children: [
             CircleAvatar(
@@ -456,6 +494,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     color: AppColors.textSecondary,
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'Orders will appear here when customers place them',
+                  style: AppTextStyles.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               ],
             ),
           ),
@@ -468,7 +514,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .map((order) => Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
-                  onTap: () => context.push('/orders/${order.id}'),
+                  onTap: () => context.push('/order/${order.id}'),
                   leading: Text(
                     order.statusIcon,
                     style: const TextStyle(fontSize: 28),
@@ -530,26 +576,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildContentCard() {
+    final totalPosts = _overview['total_posts'] ?? 0;
+    final draftPosts = _overview['draft_posts'] ?? 0;
+    final postedPosts = _overview['posted_posts'] ?? 0;
+
     return Card(
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(Icons.calendar_today, color: AppColors.primary),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.auto_awesome, color: AppColors.primary),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$totalPosts total posts',
+                        style: AppTextStyles.bodyMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$draftPosts drafts • $postedPosts published',
+                        style: AppTextStyles.small.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.go('/content'),
+                    icon: const Icon(Icons.dashboard, size: 18),
+                    label: const Text('Plans'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => context.push('/content-planning/intro'),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Create'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-        title: Text(
-          '$_scheduledPostsToday posts scheduled',
-          style: AppTextStyles.bodyMedium,
-        ),
-        subtitle: Text(
-          'for today',
-          style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go('/content'),
       ),
     );
   }
