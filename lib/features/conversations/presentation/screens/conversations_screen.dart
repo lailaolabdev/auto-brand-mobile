@@ -19,19 +19,20 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   late TabController _tabController;
   List<ConversationModel> _conversations = [];
   bool _isLoading = true;
-  String _selectedStatus = 'all';
+  String _selectedFilter = 'all';
 
-  final List<Map<String, String>> _statusTabs = [
+  // Updated tabs to match API state values
+  final List<Map<String, String>> _filterTabs = [
     {'key': 'all', 'label': 'All'},
-    {'key': 'active', 'label': 'Active'},
-    {'key': 'waiting', 'label': 'Waiting'},
-    {'key': 'closed', 'label': 'Closed'},
+    {'key': 'active', 'label': 'Active'}, // active=true query param
+    {'key': 'interested', 'label': 'Interested'},
+    {'key': 'completed', 'label': 'Completed'},
   ];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _statusTabs.length, vsync: this);
+    _tabController = TabController(length: _filterTabs.length, vsync: this);
     _tabController.addListener(_onTabChanged);
     _loadConversations();
   }
@@ -45,7 +46,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
     setState(() {
-      _selectedStatus = _statusTabs[_tabController.index]['key']!;
+      _selectedFilter = _filterTabs[_tabController.index]['key']!;
     });
     _loadConversations();
   }
@@ -55,8 +56,25 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     try {
       final dio = DioClient().dio;
       String endpoint = '/brands/current/conversations';
-      if (_selectedStatus != 'all') {
-        endpoint += '?status=$_selectedStatus';
+
+      // Build query params based on filter
+      final queryParams = <String, String>{};
+      switch (_selectedFilter) {
+        case 'active':
+          queryParams['active'] = 'true';
+          break;
+        case 'interested':
+          queryParams['state'] = 'interested';
+          break;
+        case 'completed':
+          queryParams['state'] = 'completed';
+          break;
+        // 'all' - no filter
+      }
+
+      if (queryParams.isNotEmpty) {
+        endpoint +=
+            '?${queryParams.entries.map((e) => '${e.key}=${e.value}').join('&')}';
       }
 
       final response = await dio.get(endpoint);
@@ -111,7 +129,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          tabs: _statusTabs.map((tab) => Tab(text: tab['label'])).toList(),
+          tabs: _filterTabs.map((tab) => Tab(text: tab['label'])).toList(),
           labelColor: AppColors.primary,
           unselectedLabelColor: AppColors.textSecondary,
           indicatorColor: AppColors.primary,
@@ -190,10 +208,10 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                   CircleAvatar(
                     radius: 24,
                     backgroundColor: AppColors.primary.withOpacity(0.1),
-                    backgroundImage: convo.customerAvatar != null
-                        ? NetworkImage(convo.customerAvatar!)
+                    backgroundImage: convo.customerProfilePhoto != null
+                        ? NetworkImage(convo.customerProfilePhoto!)
                         : null,
-                    child: convo.customerAvatar == null
+                    child: convo.customerProfilePhoto == null
                         ? Text(
                             convo.customerName.isNotEmpty
                                 ? convo.customerName[0].toUpperCase()
@@ -204,8 +222,8 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                           )
                         : null,
                   ),
-                  // Online indicator
-                  if (convo.status == 'active')
+                  // Active indicator
+                  if (convo.isActive)
                     Positioned(
                       bottom: 0,
                       right: 0,
@@ -234,9 +252,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                           child: Text(
                             convo.customerName,
                             style: AppTextStyles.bodyMedium.copyWith(
-                              fontWeight: convo.unreadCount > 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -245,41 +261,44 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                         Text(
                           _formatTime(convo.lastMessageAt),
                           style: AppTextStyles.caption.copyWith(
-                            color: convo.unreadCount > 0
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    if (convo.lastMessage != null)
-                      Row(
-                        children: [
-                          if (convo.aiEnabled)
-                            Container(
-                              margin: const EdgeInsets.only(right: 4),
-                              child: Icon(
-                                Icons.smart_toy,
-                                size: 14,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          Expanded(
-                            child: Text(
-                              convo.lastMessage!,
-                              style: AppTextStyles.body.copyWith(
-                                color: convo.unreadCount > 0
-                                    ? AppColors.textPrimary
-                                    : AppColors.textSecondary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+
+                    // State badge and intent
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: _getStateColor(convo.state).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            convo.stateLabel,
+                            style: AppTextStyles.caption.copyWith(
+                              color: _getStateColor(convo.state),
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
+                        ),
+                        if (convo.lastIntent != null) ...[
+                          const SizedBox(width: 8),
+                          Icon(
+                            _getIntentIcon(convo.lastIntent!),
+                            size: 14,
+                            color: AppColors.textSecondary,
+                          ),
                         ],
-                      ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
+
+                    // Platform and order info
                     Row(
                       children: [
                         // Platform badge
@@ -303,6 +322,27 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                             ],
                           ),
                         ),
+
+                        // Language badge
+                        if (convo.detectedLanguage != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.divider,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              convo.detectedLanguage!.toUpperCase(),
+                              style: AppTextStyles.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        // Order badge
                         if (convo.hasOrder) ...[
                           const SizedBox(width: 8),
                           Container(
@@ -328,23 +368,23 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                             ),
                           ),
                         ],
+
+                        // Converted badge
+                        if (convo.convertedToOrder && !convo.hasOrder) ...[
+                          const SizedBox(width: 8),
+                          Icon(Icons.check_circle,
+                              size: 16, color: AppColors.success),
+                        ],
+
                         const Spacer(),
-                        if (convo.unreadCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${convo.unreadCount}',
-                              style: AppTextStyles.caption.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+
+                        // Message count
+                        Text(
+                          '${convo.messageCount} msgs',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
                           ),
+                        ),
                       ],
                     ),
                   ],
@@ -355,5 +395,51 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         ),
       ),
     );
+  }
+
+  Color _getStateColor(String state) {
+    switch (state) {
+      case 'new':
+        return Colors.blue;
+      case 'browsing':
+      case 'inquiry':
+        return Colors.orange;
+      case 'interested':
+        return Colors.purple;
+      case 'collecting_info':
+        return Colors.indigo;
+      case 'order_created':
+      case 'payment_sent':
+        return Colors.teal;
+      case 'paid':
+      case 'delivering':
+        return AppColors.success;
+      case 'completed':
+        return AppColors.success;
+      case 'cancelled':
+      case 'abandoned':
+        return AppColors.error;
+      default:
+        return AppColors.textSecondary;
+    }
+  }
+
+  IconData _getIntentIcon(String intent) {
+    switch (intent) {
+      case 'price_inquiry':
+        return Icons.attach_money;
+      case 'product_inquiry':
+        return Icons.help_outline;
+      case 'order':
+        return Icons.shopping_cart;
+      case 'greeting':
+        return Icons.waving_hand;
+      case 'complaint':
+        return Icons.warning;
+      case 'tracking':
+        return Icons.local_shipping;
+      default:
+        return Icons.chat_bubble_outline;
+    }
   }
 }

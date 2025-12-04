@@ -16,7 +16,6 @@ import '../../features/plans/presentation/screens/plans_dashboard_screen.dart';
 import '../../features/plans/presentation/screens/plan_detail_screen.dart';
 import '../../features/plans/data/models/content_plan_model.dart';
 import '../../features/calendar/presentation/screens/calendar_screen.dart';
-import '../../features/assets/presentation/screens/assets_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/settings/presentation/screens/connect_accounts_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
@@ -237,12 +236,6 @@ class AppRouter {
       GoRoute(
         path: '/calendar',
         builder: (context, state) => const CalendarScreen(),
-      ),
-
-      // Assets Route
-      GoRoute(
-        path: '/assets',
-        builder: (context, state) => const AssetsScreen(),
       ),
 
       // Post Detail Route

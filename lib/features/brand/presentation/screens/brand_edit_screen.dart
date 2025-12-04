@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:io';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
@@ -22,6 +25,9 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
   late TextEditingController _toneController;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isUploadingLogo = false;
+  String? _logoUrl;
+  File? _selectedLogo;
 
   @override
   void initState() {
@@ -50,6 +56,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
           _nameController.text = response.data['name'] ?? '';
           _industryController.text = response.data['industry'] ?? '';
           _toneController.text = response.data['tone'] ?? '';
+          _logoUrl = response.data['logo_url'];
           _isLoading = false;
         });
       }
@@ -65,6 +72,64 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
     }
   }
 
+  Future<void> _pickLogo() async {
+    final picker = ImagePicker();
+    final image = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 85,
+    );
+
+    if (image != null) {
+      setState(() {
+        _selectedLogo = File(image.path);
+      });
+      // Auto-upload when selected
+      await _uploadLogo();
+    }
+  }
+
+  Future<void> _uploadLogo() async {
+    if (_selectedLogo == null) return;
+
+    setState(() => _isUploadingLogo = true);
+
+    try {
+      final dio = DioClient().dio;
+      final formData = FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          _selectedLogo!.path,
+          filename: 'logo.jpg',
+        ),
+        'type': 'logo',
+      });
+
+      final response = await dio.post(
+        '/brands/${widget.brandId}/assets',
+        data: formData,
+      );
+
+      if (response.data != null && mounted) {
+        setState(() {
+          _logoUrl = response.data['url'];
+          _selectedLogo = null;
+        });
+        AppSnackBar.showSuccess(context, 'Logo uploaded successfully!');
+      }
+    } on DioException catch (e) {
+      print('ERROR - Uploading logo: $e');
+      if (mounted) {
+        AppSnackBar.showError(context, 'Failed to upload logo');
+        setState(() => _selectedLogo = null);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUploadingLogo = false);
+      }
+    }
+  }
+
   Future<void> _saveBrand() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -76,6 +141,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
         'name': _nameController.text.trim(),
         'industry': _industryController.text.trim(),
         'tone': _toneController.text.trim(),
+        if (_logoUrl != null) 'logo_url': _logoUrl,
       });
 
       if (mounted) {
@@ -133,19 +199,87 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Brand Avatar
+                    // Brand Logo - Tappable to change
                     Center(
-                      child: CircleAvatar(
-                        radius: 50,
-                        backgroundColor: AppColors.primary,
-                        child: Text(
-                          _nameController.text.isNotEmpty
-                              ? _nameController.text[0].toUpperCase()
-                              : 'B',
-                          style: AppTextStyles.h1.copyWith(
-                            color: Colors.white,
-                            fontSize: 36,
-                          ),
+                      child: GestureDetector(
+                        onTap: _isUploadingLogo ? null : _pickLogo,
+                        child: Stack(
+                          children: [
+                            // Logo/Avatar
+                            Container(
+                              width: 120,
+                              height: 120,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppColors.primary,
+                                image: _selectedLogo != null
+                                    ? DecorationImage(
+                                        image: FileImage(_selectedLogo!),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : _logoUrl != null
+                                        ? DecorationImage(
+                                            image: CachedNetworkImageProvider(
+                                                _logoUrl!),
+                                            fit: BoxFit.cover,
+                                          )
+                                        : null,
+                              ),
+                              child: (_selectedLogo == null && _logoUrl == null)
+                                  ? Center(
+                                      child: Text(
+                                        _nameController.text.isNotEmpty
+                                            ? _nameController.text[0]
+                                                .toUpperCase()
+                                            : 'B',
+                                        style: AppTextStyles.h1.copyWith(
+                                          color: Colors.white,
+                                          fontSize: 48,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            // Edit overlay
+                            Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: _isUploadingLogo
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.camera_alt,
+                                        color: Colors.white,
+                                        size: 16,
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Text(
+                        'Tap to change logo',
+                        style: AppTextStyles.small.copyWith(
+                          color: AppColors.textSecondary,
                         ),
                       ),
                     ),

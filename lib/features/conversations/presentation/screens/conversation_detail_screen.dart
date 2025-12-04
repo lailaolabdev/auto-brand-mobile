@@ -44,20 +44,29 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     try {
       final dio = DioClient().dio;
 
-      // Load conversation details
+      // Load conversation details (includes messages)
       final convoResponse =
           await dio.get('/conversations/${widget.conversationId}');
       if (convoResponse.data != null) {
         _conversation = ConversationModel.fromJson(convoResponse.data);
+
+        // Messages may be included in the response
+        if (convoResponse.data['messages'] != null) {
+          final messagesData = convoResponse.data['messages'] as List;
+          _messages =
+              messagesData.map((json) => MessageModel.fromJson(json)).toList();
+        }
       }
 
-      // Load messages
-      final messagesResponse =
-          await dio.get('/conversations/${widget.conversationId}/messages');
-      if (messagesResponse.data != null &&
-          messagesResponse.data['data'] != null) {
-        final data = messagesResponse.data['data'] as List;
-        _messages = data.map((json) => MessageModel.fromJson(json)).toList();
+      // If no messages were included, load them separately
+      if (_messages.isEmpty) {
+        final messagesResponse =
+            await dio.get('/conversations/${widget.conversationId}/messages');
+        if (messagesResponse.data != null &&
+            messagesResponse.data['data'] != null) {
+          final data = messagesResponse.data['data'] as List;
+          _messages = data.map((json) => MessageModel.fromJson(json)).toList();
+        }
       }
 
       if (mounted) {
@@ -95,8 +104,11 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
 
     try {
       final dio = DioClient().dio;
+      // Human intervention message - sent as 'human' sender
       await dio.post('/conversations/${widget.conversationId}/messages', data: {
         'content': text,
+        'sender': 'human',
+        'type': 'text',
       });
 
       // Reload messages
@@ -115,23 +127,38 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     }
   }
 
-  Future<void> _toggleAI() async {
+  Future<void> _updateState(String newState) async {
     try {
       final dio = DioClient().dio;
       await dio.patch('/conversations/${widget.conversationId}', data: {
-        'ai_enabled': !(_conversation?.aiEnabled ?? true),
+        'state': newState,
       });
 
       if (mounted) {
-        final newState = !(_conversation?.aiEnabled ?? true);
-        AppSnackBar.showSuccess(context,
-            newState ? 'AI enabled' : 'AI disabled - You\'re in control');
+        AppSnackBar.showSuccess(context, 'Conversation updated');
         _loadConversation();
       }
     } on DioException catch (e) {
-      print('ERROR - Toggling AI: $e');
+      print('ERROR - Updating state: $e');
       if (mounted) {
-        AppSnackBar.showError(context, 'Failed to update AI settings');
+        AppSnackBar.showError(context, 'Failed to update conversation');
+      }
+    }
+  }
+
+  Future<void> _closeConversation() async {
+    try {
+      final dio = DioClient().dio;
+      await dio.post('/conversations/${widget.conversationId}/close');
+
+      if (mounted) {
+        AppSnackBar.showSuccess(context, 'Conversation closed');
+        context.pop();
+      }
+    } on DioException catch (e) {
+      print('ERROR - Closing conversation: $e');
+      if (mounted) {
+        AppSnackBar.showError(context, 'Failed to close conversation');
       }
     }
   }
@@ -158,12 +185,17 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             CircleAvatar(
               radius: 18,
               backgroundColor: AppColors.primary.withOpacity(0.1),
-              child: Text(
-                _conversation?.customerName.isNotEmpty == true
-                    ? _conversation!.customerName[0].toUpperCase()
-                    : '?',
-                style: TextStyle(color: AppColors.primary),
-              ),
+              backgroundImage: _conversation?.customerProfilePhoto != null
+                  ? NetworkImage(_conversation!.customerProfilePhoto!)
+                  : null,
+              child: _conversation?.customerProfilePhoto == null
+                  ? Text(
+                      _conversation?.customerName.isNotEmpty == true
+                          ? _conversation!.customerName[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(color: AppColors.primary),
+                    )
+                  : null,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -175,11 +207,25 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                     style: AppTextStyles.bodyMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    _conversation?.platform ?? 'Chat',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        '${_conversation?.platformIcon ?? ''} ${_conversation?.platform ?? 'Chat'}',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      if (_conversation?.detectedLanguage != null) ...[
+                        const Text(' • '),
+                        Text(
+                          _conversation!.detectedLanguage!.toUpperCase(),
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -187,26 +233,19 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           ],
         ),
         actions: [
-          // AI Toggle
-          IconButton(
-            icon: Icon(
-              _conversation?.aiEnabled == true
-                  ? Icons.smart_toy
-                  : Icons.smart_toy_outlined,
-              color: _conversation?.aiEnabled == true
-                  ? AppColors.primary
-                  : AppColors.textSecondary,
-            ),
-            onPressed: _toggleAI,
-            tooltip: _conversation?.aiEnabled == true
-                ? 'AI is responding'
-                : 'AI is paused',
-          ),
-          // More options
+          // State/Status indicator
           PopupMenuButton<String>(
+            icon: Icon(
+              Icons.more_vert,
+              color: AppColors.textPrimary,
+            ),
             onSelected: (value) {
               if (value == 'order' && _conversation?.orderId != null) {
                 context.push('/order/${_conversation!.orderId}');
+              } else if (value == 'close') {
+                _closeConversation();
+              } else if (value.startsWith('state_')) {
+                _updateState(value.replaceFirst('state_', ''));
               }
             },
             itemBuilder: (context) => [
@@ -221,14 +260,56 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                     ],
                   ),
                 ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                enabled: false,
+                child: Text(
+                  'Change State',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'state_interested',
+                child: Text('→ Interested'),
+              ),
+              const PopupMenuItem(
+                value: 'state_collecting_info',
+                child: Text('→ Collecting Info'),
+              ),
+              const PopupMenuItem(
+                value: 'state_order_created',
+                child: Text('→ Order Created'),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'close',
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green),
+                    SizedBox(width: 8),
+                    Text('Close Conversation'),
+                  ],
+                ),
+              ),
             ],
           ),
         ],
       ),
       body: Column(
         children: [
+          // State Banner
+          _buildStateBanner(),
+
           // Order Banner (if exists)
           if (_conversation?.orderId != null) _buildOrderBanner(),
+
+          // Customer Info Card
+          if (_conversation?.customerPhone != null ||
+              _conversation?.customerAddress != null)
+            _buildCustomerInfoCard(),
 
           // Messages
           Expanded(
@@ -255,32 +336,75 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                   ),
           ),
 
-          // AI Status
-          if (_conversation?.aiEnabled == true)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: AppColors.primary.withOpacity(0.1),
-              child: Row(
-                children: [
-                  Icon(Icons.smart_toy, size: 18, color: AppColors.primary),
-                  const SizedBox(width: 8),
-                  Text(
-                    'AI is handling this conversation',
-                    style: AppTextStyles.small.copyWith(
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: _toggleAI,
-                    child: const Text('Take Over'),
-                  ),
-                ],
-              ),
-            ),
-
           // Message Input
           _buildMessageInput(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStateBanner() {
+    final state = _conversation?.state ?? 'new';
+    final stateLabel = _conversation?.stateLabel ?? 'New';
+
+    Color bgColor;
+    Color textColor;
+    IconData icon;
+
+    switch (state) {
+      case 'interested':
+        bgColor = Colors.purple.withOpacity(0.1);
+        textColor = Colors.purple;
+        icon = Icons.star;
+        break;
+      case 'collecting_info':
+        bgColor = Colors.indigo.withOpacity(0.1);
+        textColor = Colors.indigo;
+        icon = Icons.edit_note;
+        break;
+      case 'order_created':
+      case 'payment_sent':
+        bgColor = Colors.teal.withOpacity(0.1);
+        textColor = Colors.teal;
+        icon = Icons.shopping_cart;
+        break;
+      case 'paid':
+      case 'delivering':
+      case 'completed':
+        bgColor = AppColors.success.withOpacity(0.1);
+        textColor = AppColors.success;
+        icon = Icons.check_circle;
+        break;
+      case 'cancelled':
+      case 'abandoned':
+        bgColor = AppColors.error.withOpacity(0.1);
+        textColor = AppColors.error;
+        icon = Icons.cancel;
+        break;
+      default:
+        bgColor = Colors.blue.withOpacity(0.1);
+        textColor = Colors.blue;
+        icon = Icons.chat;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: bgColor,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: textColor),
+          const SizedBox(width: 8),
+          Text(
+            'State: $stateLabel',
+            style: AppTextStyles.bodyMedium.copyWith(color: textColor),
+          ),
+          if (_conversation?.lastIntent != null) ...[
+            const Spacer(),
+            Text(
+              'Intent: ${_conversation!.lastIntent}',
+              style: AppTextStyles.caption.copyWith(color: textColor),
+            ),
+          ],
         ],
       ),
     );
@@ -305,6 +429,50 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             Icon(Icons.chevron_right, color: AppColors.success),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerInfoCard() {
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Customer Info',
+            style: AppTextStyles.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_conversation?.customerPhone != null)
+            Row(
+              children: [
+                Icon(Icons.phone, size: 16, color: AppColors.textSecondary),
+                const SizedBox(width: 8),
+                Text(_conversation!.customerPhone!),
+              ],
+            ),
+          if (_conversation?.customerAddress != null) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.location_on,
+                    size: 16, color: AppColors.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_conversation!.customerAddress!)),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -361,12 +529,17 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             CircleAvatar(
               radius: 16,
               backgroundColor: AppColors.divider,
-              child: Text(
-                _conversation?.customerName.isNotEmpty == true
-                    ? _conversation!.customerName[0].toUpperCase()
-                    : '?',
-                style: AppTextStyles.caption,
-              ),
+              backgroundImage: _conversation?.customerProfilePhoto != null
+                  ? NetworkImage(_conversation!.customerProfilePhoto!)
+                  : null,
+              child: _conversation?.customerProfilePhoto == null
+                  ? Text(
+                      _conversation?.customerName.isNotEmpty == true
+                          ? _conversation!.customerName[0].toUpperCase()
+                          : '?',
+                      style: AppTextStyles.caption,
+                    )
+                  : null,
             ),
             const SizedBox(width: 8),
           ],
@@ -395,26 +568,34 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (message.isAiGenerated && !isFromCustomer)
+                  // Sender label for non-customer messages
+                  if (!isFromCustomer)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.smart_toy,
+                          message.isAiGenerated
+                              ? Icons.smart_toy
+                              : Icons.person,
                           size: 14,
-                          color: AppColors.primary,
+                          color: message.isAiGenerated
+                              ? AppColors.primary
+                              : Colors.white,
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'AI Response',
+                          message.isAiGenerated ? 'AI Response' : 'You',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.primary,
+                            color: message.isAiGenerated
+                                ? AppColors.primary
+                                : Colors.white.withOpacity(0.8),
                           ),
                         ),
                       ],
                     ),
-                  if (message.isAiGenerated && !isFromCustomer)
-                    const SizedBox(height: 4),
+                  if (!isFromCustomer) const SizedBox(height: 4),
+
+                  // Message content
                   Text(
                     message.content,
                     style: AppTextStyles.body.copyWith(
@@ -424,15 +605,54 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    DateFormat('h:mm a').format(message.createdAt),
-                    style: AppTextStyles.caption.copyWith(
-                      color: isFromCustomer || message.isAiGenerated
-                          ? AppColors.textSecondary
-                          : Colors.white.withOpacity(0.7),
-                      fontSize: 10,
-                    ),
+
+                  // Message metadata
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        DateFormat('h:mm a').format(message.createdAt),
+                        style: AppTextStyles.caption.copyWith(
+                          color: isFromCustomer || message.isAiGenerated
+                              ? AppColors.textSecondary
+                              : Colors.white.withOpacity(0.7),
+                          fontSize: 10,
+                        ),
+                      ),
+                      // Delivery status for outgoing messages
+                      if (!isFromCustomer &&
+                          message.deliveryStatus != null) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          _getDeliveryIcon(message.deliveryStatus!),
+                          size: 12,
+                          color: isFromCustomer || message.isAiGenerated
+                              ? AppColors.textSecondary
+                              : Colors.white.withOpacity(0.7),
+                        ),
+                      ],
+                    ],
                   ),
+
+                  // Intent badge for customer messages
+                  if (isFromCustomer && message.detectedIntent != null) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        message.detectedIntent!.replaceAll('_', ' '),
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.primary,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -453,6 +673,21 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     );
   }
 
+  IconData _getDeliveryIcon(String status) {
+    switch (status) {
+      case 'sent':
+        return Icons.check;
+      case 'delivered':
+        return Icons.done_all;
+      case 'read':
+        return Icons.done_all; // Could use different color
+      case 'failed':
+        return Icons.error_outline;
+      default:
+        return Icons.schedule;
+    }
+  }
+
   Widget _buildMessageInput() {
     return Container(
       padding: EdgeInsets.only(
@@ -471,45 +706,71 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: TextField(
-              controller: _messageController,
-              decoration: InputDecoration(
-                hintText: 'Type a message...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
+          // Human takeover notice
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: Colors.orange.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 16, color: Colors.orange),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Your message will be sent as human response (AI will be paused)',
+                    style: AppTextStyles.caption.copyWith(color: Colors.orange),
+                  ),
                 ),
-                filled: true,
-                fillColor: AppColors.background,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-              ),
-              maxLines: 3,
-              minLines: 1,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => _sendMessage(),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          FloatingActionButton(
-            mini: true,
-            onPressed: _isSending ? null : _sendMessage,
-            backgroundColor: AppColors.primary,
-            child: _isSending
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _messageController,
+                  decoration: InputDecoration(
+                    hintText: 'Type a message...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
                     ),
-                  )
-                : const Icon(Icons.send, color: Colors.white),
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                  ),
+                  maxLines: 3,
+                  minLines: 1,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendMessage(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              FloatingActionButton(
+                mini: true,
+                onPressed: _isSending ? null : _sendMessage,
+                backgroundColor: AppColors.primary,
+                child: _isSending
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send, color: Colors.white),
+              ),
+            ],
           ),
         ],
       ),

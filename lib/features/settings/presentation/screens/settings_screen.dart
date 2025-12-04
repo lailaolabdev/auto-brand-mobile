@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:dio/dio.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
-import '../../../products/presentation/screens/products_screen.dart';
-import 'connect_accounts_screen.dart';
 import 'subscription_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -21,6 +19,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _brandName = '';
   String _brandIndustry = '';
   String _phoneNumber = '';
+  String? _logoUrl;
 
   @override
   void initState() {
@@ -42,6 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _phoneNumber = phone ?? '';
           _brandName = brandData['name'] ?? 'My Brand';
           _brandIndustry = brandData['industry'] ?? 'General';
+          _logoUrl = brandData['logo_url'];
         });
       }
     } catch (e) {
@@ -85,16 +85,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 32,
-                      backgroundColor: AppColors.primary,
-                      child: Text(
-                        _brandName.isNotEmpty
-                            ? _brandName[0].toUpperCase()
-                            : 'B',
-                        style: AppTextStyles.h2.copyWith(color: Colors.white),
-                      ),
-                    ),
+                    // Brand Logo/Avatar
+                    _logoUrl != null
+                        ? ClipOval(
+                            child: CachedNetworkImage(
+                              imageUrl: _logoUrl!,
+                              width: 64,
+                              height: 64,
+                              fit: BoxFit.cover,
+                              placeholder: (context, url) => CircleAvatar(
+                                radius: 32,
+                                backgroundColor: AppColors.primary,
+                                child: Text(
+                                  _brandName.isNotEmpty
+                                      ? _brandName[0].toUpperCase()
+                                      : 'B',
+                                  style: AppTextStyles.h2
+                                      .copyWith(color: Colors.white),
+                                ),
+                              ),
+                              errorWidget: (context, url, error) =>
+                                  CircleAvatar(
+                                radius: 32,
+                                backgroundColor: AppColors.primary,
+                                child: Text(
+                                  _brandName.isNotEmpty
+                                      ? _brandName[0].toUpperCase()
+                                      : 'B',
+                                  style: AppTextStyles.h2
+                                      .copyWith(color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          )
+                        : CircleAvatar(
+                            radius: 32,
+                            backgroundColor: AppColors.primary,
+                            child: Text(
+                              _brandName.isNotEmpty
+                                  ? _brandName[0].toUpperCase()
+                                  : 'B',
+                              style: AppTextStyles.h2
+                                  .copyWith(color: Colors.white),
+                            ),
+                          ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
@@ -135,12 +169,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: 'Manage your product catalog',
             onTap: () => context.push('/products'),
           ),
-          _buildSettingsTile(
-            icon: Icons.photo_library,
-            title: 'Assets',
-            subtitle: 'Manage brand images',
-            onTap: () => context.push('/assets'),
-          ),
           const SizedBox(height: 24),
 
           // Integrations Section
@@ -150,14 +178,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.link,
             title: 'Social Accounts',
             subtitle: 'Facebook, TikTok connections',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const ConnectAccountsScreen(),
-                ),
-              );
-            },
+            onTap: () => context.push('/connect-accounts'),
           ),
           _buildSettingsTile(
             icon: Icons.payment,

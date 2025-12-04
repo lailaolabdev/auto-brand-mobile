@@ -19,11 +19,13 @@
 7. [Content Plans (AI Marketing Consultant)](#content-plans)
 8. [Social Connections](#social-connections)
 9. [AI Chatbot & Webhooks](#ai-chatbot--webhooks)
-10. [Orders (E-Commerce)](#orders-e-commerce)
-11. [Payments](#payments)
-12. [Analytics Dashboard](#analytics-dashboard) ⭐ **NEW**
-13. [Error Codes](#error-codes)
-14. [Rate Limiting](#rate-limiting)
+10. [Conversations](#conversations) ⭐ **NEW**
+11. [Orders (E-Commerce)](#orders-e-commerce)
+12. [Payments](#payments)
+13. [Analytics Dashboard](#analytics-dashboard)
+14. [Notifications (Push)](#notifications-push)
+15. [Error Codes](#error-codes)
+16. [Rate Limiting](#rate-limiting)
 
 ---
 
@@ -3260,26 +3262,31 @@ FACEBOOK_GRAPH_API_VERSION=v18.0
 The chatbot works automatically once webhooks are configured. For a custom chat interface:
 
 ```javascript
-// Example: Display conversation for customer support dashboard
+// Customer support dashboard - see full API in "Conversations" section
 
-// Get conversations for brand
-const response = await fetch('/api/v1/brands/current/conversations', {
+// Get conversations for brand (with filters)
+const response = await fetch('/api/v1/brands/current/conversations?active=true', {
   headers: { 'Authorization': `Bearer ${token}` }
 });
-const { data: conversations } = await response.json();
+const { data: conversations, count } = await response.json();
+console.log(`Found ${count} active conversations`);
 
-// Get messages for a conversation
-const messagesResponse = await fetch(`/api/v1/conversations/${conversationId}/messages`, {
+// Get full conversation with messages
+const convResponse = await fetch(`/api/v1/conversations/${conversationId}`, {
   headers: { 'Authorization': `Bearer ${token}` }
 });
-const { data: messages } = await messagesResponse.json();
+const conversation = await convResponse.json();
 
 // Display in UI
-messages.forEach(msg => {
+console.log(`Customer: ${conversation.customer_name}`);
+console.log(`State: ${conversation.state}`);
+conversation.messages.forEach(msg => {
   const sender = msg.sender === 'customer' ? '👤' : '🤖';
   console.log(`${sender} ${msg.content}`);
 });
 ```
+
+**📚 See full [Conversations API](#conversations) section for all endpoints.**
 
 ---
 
@@ -3326,6 +3333,499 @@ Response:
   "timestamp": "2025-12-04T10:00:00Z"
 }
 ```
+
+---
+
+## Conversations
+
+### 💬 Conversation Management
+
+Manage AI chatbot conversations with your customers. View conversation history, update customer info, and track conversation states.
+
+**Key Features:**
+- 📋 **List Conversations** - View all customer conversations
+- 🔍 **Filter & Search** - Find by state, platform, language, or customer
+- 📜 **Message History** - Full conversation with AI analysis
+- ✏️ **Update Info** - Edit customer details and state
+- 📊 **Statistics** - Conversion rates, language distribution
+
+---
+
+### List Conversations
+
+Get all conversations for a brand with filtering and pagination.
+
+**Endpoint:** `GET /brands/:id/conversations`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Query Parameters:**
+- `state` (optional) - Filter by state: "new", "browsing", "inquiry", "interested", "collecting_info", "order_created", "payment_sent", "paid", "delivering", "completed", "cancelled", "abandoned"
+- `platform` (optional) - Filter by platform: "facebook", "instagram", "tiktok", "messenger", "line"
+- `language` (optional) - Filter by detected language: "lo", "th", "en"
+- `converted` (optional) - Filter by conversion status: "true" or "false"
+- `search` (optional) - Search by customer name, phone, or platform ID
+- `active` (optional) - Filter active conversations (message in last 24h): "true"
+- `since` (optional) - Filter conversations created after date (RFC3339)
+- `page` (optional) - Page number (default: 1)
+- `limit` (optional) - Results per page (default: 20, max: 100)
+
+**Examples:**
+```bash
+# Get all conversations for current brand
+GET /brands/current/conversations
+
+# Get active conversations only
+GET /brands/current/conversations?active=true
+
+# Get conversations from Facebook
+GET /brands/current/conversations?platform=facebook
+
+# Get Lao language conversations
+GET /brands/current/conversations?language=lo
+
+# Search by customer name
+GET /brands/current/conversations?search=John
+
+# Get conversations that converted to orders
+GET /brands/current/conversations?converted=true
+
+# Combine filters
+GET /brands/current/conversations?platform=facebook&state=interested&active=true
+```
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "conv-uuid",
+      "brand_id": "brand-uuid",
+      "user_id": "user-uuid",
+      "platform": "facebook",
+      "platform_thread_id": "FB_THREAD_123",
+      "customer_platform_id": "FB_USER_456",
+      "customer_name": "ສົມຈິດ ວິໄລພັນ",
+      "customer_profile_photo": "https://...",
+      "state": "interested",
+      "last_intent": "product_inquiry",
+      "current_product": "product-uuid",
+      "customer_phone": "+8562098765432",
+      "customer_address": "ບ້ານດົງໂດກ, ນະຄອນຫຼວງວຽງຈັນ",
+      "message_count": 12,
+      "last_message_at": "2025-12-04T10:30:00Z",
+      "detected_language": "lo",
+      "converted_to_order": false,
+      "created_at": "2025-12-04T09:00:00Z",
+      "updated_at": "2025-12-04T10:30:00Z"
+    }
+  ],
+  "count": 25
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/brands/current/conversations', {
+  headers: { 'Authorization': `Bearer ${token}` }
+});
+const { data, count } = await response.json();
+console.log(`Found ${count} conversations`);
+data.forEach(conv => {
+  console.log(`${conv.customer_name}: ${conv.state}`);
+});
+```
+
+**Errors:**
+- `401` - Unauthorized
+- `404` - Brand not found or access denied
+- `500` - Failed to fetch conversations
+
+---
+
+### Get Conversation
+
+Get a specific conversation with its messages.
+
+**Endpoint:** `GET /conversations/:id`
+
+**Parameters:**
+- `:id` - Conversation UUID
+
+**Query Parameters:**
+- `messages_limit` (optional) - Max messages to include (default: 50, max: 200)
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "conv-uuid",
+  "brand_id": "brand-uuid",
+  "user_id": "user-uuid",
+  "platform": "facebook",
+  "platform_thread_id": "FB_THREAD_123",
+  "customer_platform_id": "FB_USER_456",
+  "customer_name": "ສົມຈິດ ວິໄລພັນ",
+  "customer_profile_photo": "https://...",
+  "state": "interested",
+  "last_intent": "product_inquiry",
+  "current_product": "product-uuid",
+  "order_id": null,
+  "context": {
+    "products_discussed": ["product-uuid-1", "product-uuid-2"],
+    "quantity": 2,
+    "preferred_color": "blue"
+  },
+  "customer_phone": "+8562098765432",
+  "customer_address": "ບ້ານດົງໂດກ",
+  "message_count": 12,
+  "last_message_at": "2025-12-04T10:30:00Z",
+  "first_response_at": "2025-12-04T09:00:05Z",
+  "detected_language": "lo",
+  "converted_to_order": false,
+  "created_at": "2025-12-04T09:00:00Z",
+  "updated_at": "2025-12-04T10:30:00Z",
+  "brand": {
+    "id": "brand-uuid",
+    "name": "My Coffee Shop"
+  },
+  "messages": [
+    {
+      "id": "msg-uuid-1",
+      "conversation_id": "conv-uuid",
+      "sender": "customer",
+      "type": "text",
+      "content": "ສະບາຍດີ ສົນໃຈກາເຟລາຄາເທົ່າໃດ?",
+      "detected_intent": "price_inquiry",
+      "intent_confidence": 0.95,
+      "detected_language": "lo",
+      "sentiment_score": 0.6,
+      "created_at": "2025-12-04T09:00:00Z"
+    },
+    {
+      "id": "msg-uuid-2",
+      "conversation_id": "conv-uuid",
+      "sender": "ai",
+      "type": "text",
+      "content": "ສະບາຍດີ! ກາເຟຂອງເຮົາລາຄາ 35,000 ກີບ ☕ ເຮັດຈາກເມັດກາເຟຄຸນນະພາບສູງ! ສົນໃຈສັ່ງບໍ?",
+      "delivery_status": "delivered",
+      "delivered_at": "2025-12-04T09:00:03Z",
+      "created_at": "2025-12-04T09:00:02Z"
+    }
+  ]
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/conversations/${conversationId}`, {
+  headers: { 'Authorization': `Bearer ${token}` }
+});
+const conversation = await response.json();
+console.log(`Customer: ${conversation.customer_name}`);
+console.log(`State: ${conversation.state}`);
+conversation.messages.forEach(msg => {
+  const sender = msg.sender === 'customer' ? '👤' : '🤖';
+  console.log(`${sender} ${msg.content}`);
+});
+```
+
+**Errors:**
+- `400` - Invalid conversation ID format
+- `401` - Unauthorized
+- `404` - Conversation not found or access denied
+
+---
+
+### Get Conversation Messages
+
+Get messages for a conversation with full pagination.
+
+**Endpoint:** `GET /conversations/:id/messages`
+
+**Parameters:**
+- `:id` - Conversation UUID
+
+**Query Parameters:**
+- `sender` (optional) - Filter by sender: "customer", "ai", "human"
+- `type` (optional) - Filter by type: "text", "image", "product", "payment"
+- `after` (optional) - Messages after timestamp (RFC3339)
+- `before` (optional) - Messages before timestamp (RFC3339)
+- `order` (optional) - Sort order: "asc" (oldest first, default), "desc" (newest first)
+- `page` (optional) - Page number (default: 1)
+- `limit` (optional) - Results per page (default: 50, max: 200)
+
+**Examples:**
+```bash
+# Get all messages for conversation
+GET /conversations/conv-uuid/messages
+
+# Get only customer messages
+GET /conversations/conv-uuid/messages?sender=customer
+
+# Get messages after specific time (for polling new messages)
+GET /conversations/conv-uuid/messages?after=2025-12-04T10:00:00Z
+
+# Get newest messages first
+GET /conversations/conv-uuid/messages?order=desc&limit=10
+```
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "msg-uuid-1",
+      "conversation_id": "conv-uuid",
+      "sender": "customer",
+      "type": "text",
+      "content": "ສະບາຍດີ ສົນໃຈກາເຟລາຄາເທົ່າໃດ?",
+      "platform_message_id": "FB_MSG_789",
+      "detected_intent": "price_inquiry",
+      "intent_confidence": 0.95,
+      "extracted_entities": {
+        "products": [{"product_id": "prod-uuid", "name": "Coffee", "confidence": 0.9}]
+      },
+      "detected_language": "lo",
+      "sentiment_score": 0.6,
+      "delivery_status": null,
+      "created_at": "2025-12-04T09:00:00Z"
+    },
+    {
+      "id": "msg-uuid-2",
+      "conversation_id": "conv-uuid",
+      "sender": "ai",
+      "type": "text",
+      "content": "ສະບາຍດີ! ກາເຟຂອງເຮົາລາຄາ 35,000 ກີບ ☕",
+      "platform_message_id": "FB_MSG_790",
+      "delivery_status": "delivered",
+      "delivered_at": "2025-12-04T09:00:03Z",
+      "ai_model": "gemini-2.5-flash",
+      "ai_latency_ms": 450,
+      "created_at": "2025-12-04T09:00:02Z"
+    }
+  ],
+  "count": 12
+}
+```
+
+**Message Fields:**
+| Field | Description |
+|-------|-------------|
+| `sender` | Who sent: "customer", "ai", "human" |
+| `type` | Message type: "text", "image", "product", "payment", "quick_reply" |
+| `detected_intent` | AI-detected customer intent |
+| `intent_confidence` | Confidence score (0-1) |
+| `extracted_entities` | Products, quantities, phone, address extracted |
+| `detected_language` | Detected language code |
+| `sentiment_score` | Sentiment (-1 to 1) |
+| `delivery_status` | For AI/human messages: "sent", "delivered", "read", "failed" |
+
+**Errors:**
+- `400` - Invalid conversation ID format
+- `401` - Unauthorized
+- `404` - Conversation not found or access denied
+
+---
+
+### Update Conversation
+
+Update conversation details (state, customer info).
+
+**Endpoint:** `PATCH /conversations/:id`
+
+**Parameters:**
+- `:id` - Conversation UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "state": "collecting_info",
+  "customer_name": "ສົມຈິດ ວິໄລພັນ",
+  "customer_phone": "+8562098765432",
+  "customer_address": "ບ້ານດົງໂດກ, ນະຄອນຫຼວງວຽງຈັນ"
+}
+```
+
+**All fields are optional** - only include fields to update.
+
+**Valid State Values:**
+- `new` - Just started
+- `browsing` - Looking at products
+- `inquiry` - Asking questions
+- `interested` - Shows interest
+- `collecting_info` - Getting address/phone
+- `order_created` - Order created
+- `payment_sent` - Payment link sent
+- `paid` - Payment confirmed
+- `delivering` - Being delivered
+- `completed` - Delivered successfully
+- `cancelled` - Customer cancelled
+- `abandoned` - No response 24h+
+
+**Response:** `200 OK`
+```json
+{
+  "id": "conv-uuid",
+  "state": "collecting_info",
+  "customer_name": "ສົມຈິດ ວິໄລພັນ",
+  "customer_phone": "+8562098765432",
+  "customer_address": "ບ້ານດົງໂດກ, ນະຄອນຫຼວງວຽງຈັນ",
+  ...
+}
+```
+
+**Frontend access:**
+```javascript
+const response = await fetch(`/api/v1/conversations/${conversationId}`, {
+  method: 'PATCH',
+  headers: {
+    'Authorization': `Bearer ${token}`,
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    state: 'collecting_info',
+    customer_phone: '+8562098765432'
+  })
+});
+const conversation = await response.json();
+```
+
+**Errors:**
+- `400` - Invalid request body or state value
+- `401` - Unauthorized
+- `404` - Conversation not found or access denied
+- `500` - Failed to update conversation
+
+---
+
+### Close Conversation
+
+Mark a conversation as completed.
+
+**Endpoint:** `POST /conversations/:id/close`
+
+**Parameters:**
+- `:id` - Conversation UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "Conversation closed successfully",
+  "conversation": {
+    "id": "conv-uuid",
+    "state": "completed",
+    ...
+  }
+}
+```
+
+**Errors:**
+- `400` - Invalid conversation ID
+- `401` - Unauthorized
+- `404` - Conversation not found or access denied
+- `500` - Failed to close conversation
+
+---
+
+### Get Conversation Statistics
+
+Get conversation statistics for a brand.
+
+**Endpoint:** `GET /brands/:id/conversations/stats`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "total_conversations": 450,
+  "active_conversations": 25,
+  "today_conversations": 15,
+  "converted_to_order": 120,
+  "conversion_rate": 26.67,
+  "total_messages": 2500,
+  "state_distribution": {
+    "new": 50,
+    "browsing": 80,
+    "interested": 100,
+    "order_created": 60,
+    "completed": 120,
+    "cancelled": 20,
+    "abandoned": 20
+  },
+  "platform_distribution": {
+    "facebook": 380,
+    "messenger": 50,
+    "tiktok": 20
+  },
+  "language_distribution": {
+    "lo": 250,
+    "th": 120,
+    "en": 80
+  },
+  "generated_at": "2025-12-04T14:00:00Z"
+}
+```
+
+**Metrics Explained:**
+| Metric | Description |
+|--------|-------------|
+| `total_conversations` | All-time conversation count |
+| `active_conversations` | Conversations with message in last 24h |
+| `today_conversations` | Conversations started today |
+| `converted_to_order` | Conversations that resulted in orders |
+| `conversion_rate` | % of conversations that converted |
+| `state_distribution` | Conversations by current state |
+| `platform_distribution` | Conversations by platform |
+| `language_distribution` | Conversations by detected language |
+
+**Frontend access:**
+```javascript
+const response = await fetch('/api/v1/brands/current/conversations/stats', {
+  headers: { 'Authorization': `Bearer ${token}` }
+});
+const stats = await response.json();
+console.log(`Conversion rate: ${stats.conversion_rate.toFixed(2)}%`);
+console.log(`Active: ${stats.active_conversations}`);
+```
+
+**Errors:**
+- `401` - Unauthorized
+- `404` - Brand not found or access denied
+- `500` - Failed to fetch statistics
 
 ---
 
@@ -4494,6 +4994,724 @@ const displayMetricCards = (overview) => {
 
 ---
 
+## Notifications (Push)
+
+### 🔔 Push Notification System
+
+The notification system provides real-time push notifications to mobile Flutter apps using Firebase Cloud Messaging (FCM). It handles:
+
+- **Order Notifications** - New orders, status updates
+- **Payment Notifications** - Payment success, failed, refunds
+- **Chat Notifications** - New conversations, customer messages
+- **Content Notifications** - Content plan complete, posts published
+- **System Notifications** - Account alerts, subscription updates
+
+**Key Features:**
+- ✅ **FCM Integration** - Works with iOS, Android, and Web
+- ✅ **Notification Inbox** - Stores all notifications for later viewing
+- ✅ **Preferences** - Users control which notifications they receive
+- ✅ **Quiet Hours** - Respect user's rest time
+- ✅ **Multi-device** - Send to all user's registered devices
+- ✅ **Retry Logic** - Automatic retries for failed deliveries
+- ✅ **Dead Letter Queue** - Failed notifications stored for analysis
+
+---
+
+### Register Device
+
+Register a device for push notifications. Called from Flutter app after getting FCM token.
+
+**Endpoint:** `POST /notifications/register-device`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "device_id": "unique-device-id-from-flutter",
+  "fcm_token": "fcm-registration-token-from-firebase",
+  "platform": "ios",
+  "device_name": "iPhone 15 Pro",
+  "app_version": "1.0.0",
+  "os_version": "iOS 17.0"
+}
+```
+
+**Required Fields:**
+- `device_id` (string) - Unique device identifier (use Flutter's device_info package)
+- `fcm_token` (string) - FCM registration token from Firebase
+- `platform` (string) - "ios", "android", or "web"
+
+**Optional Fields:**
+- `device_name` (string) - Human-readable device name
+- `app_version` (string) - App version number
+- `os_version` (string) - OS version string
+
+**Response:** `201 Created`
+```json
+{
+  "id": "device-token-uuid",
+  "user_id": "user-uuid",
+  "device_id": "unique-device-id-from-flutter",
+  "fcm_token": "fcm-registration-token...",
+  "platform": "ios",
+  "device_name": "iPhone 15 Pro",
+  "app_version": "1.0.0",
+  "os_version": "iOS 17.0",
+  "is_active": true,
+  "last_used_at": "2025-12-04T10:00:00Z",
+  "created_at": "2025-12-04T10:00:00Z"
+}
+```
+
+**Flutter Example:**
+```dart
+// Get FCM token from Firebase
+final fcmToken = await FirebaseMessaging.instance.getToken();
+
+// Get device ID
+final deviceInfo = await DeviceInfoPlugin().androidInfo; // or iosInfo
+final deviceId = deviceInfo.id;
+
+// Register with backend
+final response = await http.post(
+  Uri.parse('$baseUrl/notifications/register-device'),
+  headers: {
+    'Authorization': 'Bearer $accessToken',
+    'Content-Type': 'application/json',
+  },
+  body: jsonEncode({
+    'device_id': deviceId,
+    'fcm_token': fcmToken,
+    'platform': Platform.isIOS ? 'ios' : 'android',
+    'device_name': deviceInfo.model,
+    'app_version': '1.0.0',
+  }),
+);
+```
+
+**Behavior:**
+- If device already registered, updates the FCM token
+- Creates default notification preferences if not exist
+- Multiple devices per user supported
+
+**Errors:**
+- `400` - Invalid request body or missing required fields
+- `401` - Unauthorized
+- `500` - Failed to register device
+
+---
+
+### Unregister Device
+
+Remove a device from push notifications (on logout or app uninstall).
+
+**Endpoint:** `DELETE /notifications/unregister-device/:device_id`
+
+**Parameters:**
+- `:device_id` - The unique device identifier
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `204 No Content`
+
+**Flutter Example:**
+```dart
+// On logout
+await http.delete(
+  Uri.parse('$baseUrl/notifications/unregister-device/$deviceId'),
+  headers: {'Authorization': 'Bearer $accessToken'},
+);
+```
+
+**Errors:**
+- `400` - Invalid device ID
+- `401` - Unauthorized
+- `404` - Device not found
+- `500` - Failed to unregister device
+
+---
+
+### List Notifications
+
+Get notification inbox for the authenticated user.
+
+**Endpoint:** `GET /notifications`
+
+**Query Parameters:**
+- `is_read` (optional) - Filter by read status: "true" or "false"
+- `type` (optional) - Filter by type: "order", "payment", "chat", "content", "system"
+- `page` (optional) - Page number (default: 1)
+- `limit` (optional) - Results per page (default: 20, max: 100)
+
+**Examples:**
+```bash
+# Get all notifications
+GET /notifications
+
+# Get unread notifications only
+GET /notifications?is_read=false
+
+# Get order notifications
+GET /notifications?type=order
+
+# Paginated results
+GET /notifications?page=2&limit=20
+```
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "notif-uuid-1",
+      "user_id": "user-uuid",
+      "brand_id": "brand-uuid",
+      "type": "order",
+      "priority": "high",
+      "title": "🛒 New Order!",
+      "body": "Order ORD-20251204-abc12 - LAK 85,000.00",
+      "data": {
+        "order_id": "order-uuid",
+        "deep_link": "/orders/order-uuid",
+        "action": "view_order"
+      },
+      "is_read": false,
+      "is_sent": true,
+      "sent_at": "2025-12-04T10:00:05Z",
+      "created_at": "2025-12-04T10:00:00Z"
+    },
+    {
+      "id": "notif-uuid-2",
+      "user_id": "user-uuid",
+      "brand_id": "brand-uuid",
+      "type": "payment",
+      "priority": "high",
+      "title": "💰 Payment Received!",
+      "body": "Order ORD-20251204-abc12 paid - LAK 85,000.00",
+      "data": {
+        "order_id": "order-uuid",
+        "deep_link": "/orders/order-uuid"
+      },
+      "is_read": true,
+      "read_at": "2025-12-04T10:05:00Z",
+      "is_sent": true,
+      "sent_at": "2025-12-04T10:01:00Z",
+      "created_at": "2025-12-04T10:00:55Z"
+    }
+  ],
+  "count": 50
+}
+```
+
+**Notification Types:**
+| Type | Description | Priority |
+|------|-------------|----------|
+| `order` | New orders, status changes | high |
+| `payment` | Payment success, failed, refunds | high |
+| `chat` | New conversations, messages | normal |
+| `content` | Content plan complete, posts | normal |
+| `system` | Account alerts, subscription | low |
+| `delivery` | Delivery updates | high |
+| `marketing` | Promotional notifications | low |
+
+**Errors:**
+- `401` - Unauthorized
+- `500` - Failed to fetch notifications
+
+---
+
+### Get Unread Count
+
+Get count of unread notifications (for badge display).
+
+**Endpoint:** `GET /notifications/unread-count`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "unread_count": 5
+}
+```
+
+**Flutter Example:**
+```dart
+// Fetch unread count for badge
+final response = await http.get(
+  Uri.parse('$baseUrl/notifications/unread-count'),
+  headers: {'Authorization': 'Bearer $accessToken'},
+);
+final data = jsonDecode(response.body);
+final badgeCount = data['unread_count'];
+```
+
+**Errors:**
+- `401` - Unauthorized
+- `500` - Failed to get count
+
+---
+
+### Mark Notification as Read
+
+Mark a single notification as read.
+
+**Endpoint:** `PATCH /notifications/:id/read`
+
+**Parameters:**
+- `:id` - Notification UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "notif-uuid",
+  "is_read": true,
+  "read_at": "2025-12-04T10:10:00Z",
+  ...
+}
+```
+
+**Errors:**
+- `400` - Invalid notification ID
+- `401` - Unauthorized
+- `404` - Notification not found
+- `500` - Failed to mark as read
+
+---
+
+### Mark All as Read
+
+Mark all notifications as read.
+
+**Endpoint:** `PATCH /notifications/read-all`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "message": "All notifications marked as read"
+}
+```
+
+**Errors:**
+- `401` - Unauthorized
+- `500` - Failed to mark as read
+
+---
+
+### Delete Notification
+
+Delete a notification from inbox.
+
+**Endpoint:** `DELETE /notifications/:id`
+
+**Parameters:**
+- `:id` - Notification UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `204 No Content`
+
+**Errors:**
+- `400` - Invalid notification ID
+- `401` - Unauthorized
+- `404` - Notification not found
+- `500` - Failed to delete
+
+---
+
+### Get Notification Preferences
+
+Get user's notification preferences.
+
+**Endpoint:** `GET /notifications/preferences`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "pref-uuid",
+  "user_id": "user-uuid",
+  "order_notifications": true,
+  "payment_notifications": true,
+  "chat_notifications": true,
+  "content_notifications": true,
+  "system_notifications": true,
+  "marketing_notifications": false,
+  "push_enabled": true,
+  "email_enabled": false,
+  "sms_enabled": false,
+  "quiet_hours_enabled": true,
+  "quiet_hours_start": "22:00",
+  "quiet_hours_end": "08:00",
+  "quiet_hours_timezone": "Asia/Vientiane",
+  "language": "lo",
+  "created_at": "2025-12-04T10:00:00Z",
+  "updated_at": "2025-12-04T10:00:00Z"
+}
+```
+
+**Preference Fields:**
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `order_notifications` | bool | true | New orders, status changes |
+| `payment_notifications` | bool | true | Payment updates |
+| `chat_notifications` | bool | true | New messages |
+| `content_notifications` | bool | true | Content plan updates |
+| `system_notifications` | bool | true | Account alerts |
+| `marketing_notifications` | bool | false | Promotional content |
+| `push_enabled` | bool | true | Master push switch |
+| `email_enabled` | bool | false | Email notifications |
+| `sms_enabled` | bool | false | SMS notifications |
+| `quiet_hours_enabled` | bool | false | Enable quiet hours |
+| `quiet_hours_start` | string | null | Start time (HH:MM) |
+| `quiet_hours_end` | string | null | End time (HH:MM) |
+| `quiet_hours_timezone` | string | null | User's timezone |
+| `language` | string | "en" | Notification language |
+
+**Errors:**
+- `401` - Unauthorized
+- `500` - Failed to get preferences
+
+---
+
+### Update Notification Preferences
+
+Update notification preferences.
+
+**Endpoint:** `PUT /notifications/preferences`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "order_notifications": true,
+  "payment_notifications": true,
+  "chat_notifications": true,
+  "content_notifications": false,
+  "marketing_notifications": false,
+  "push_enabled": true,
+  "quiet_hours_enabled": true,
+  "quiet_hours_start": "22:00",
+  "quiet_hours_end": "08:00",
+  "quiet_hours_timezone": "Asia/Vientiane",
+  "language": "lo"
+}
+```
+
+**All fields are optional** - only include fields to update.
+
+**Response:** `200 OK`
+```json
+{
+  "id": "pref-uuid",
+  "order_notifications": true,
+  "payment_notifications": true,
+  "chat_notifications": true,
+  "content_notifications": false,
+  ...
+  "updated_at": "2025-12-04T10:15:00Z"
+}
+```
+
+**Flutter Example:**
+```dart
+// Update preferences
+await http.put(
+  Uri.parse('$baseUrl/notifications/preferences'),
+  headers: {
+    'Authorization': 'Bearer $accessToken',
+    'Content-Type': 'application/json',
+  },
+  body: jsonEncode({
+    'quiet_hours_enabled': true,
+    'quiet_hours_start': '22:00',
+    'quiet_hours_end': '08:00',
+    'quiet_hours_timezone': 'Asia/Vientiane',
+  }),
+);
+```
+
+**Errors:**
+- `400` - Invalid request body
+- `401` - Unauthorized
+- `500` - Failed to update preferences
+
+---
+
+### List Registered Devices
+
+Get all devices registered for push notifications.
+
+**Endpoint:** `GET /notifications/devices`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "device-token-uuid-1",
+      "device_id": "iphone-15-pro-uuid",
+      "platform": "ios",
+      "device_name": "iPhone 15 Pro",
+      "app_version": "1.0.0",
+      "os_version": "iOS 17.0",
+      "is_active": true,
+      "last_used_at": "2025-12-04T10:00:00Z"
+    },
+    {
+      "id": "device-token-uuid-2",
+      "device_id": "samsung-s24-uuid",
+      "platform": "android",
+      "device_name": "Samsung S24",
+      "app_version": "1.0.0",
+      "os_version": "Android 14",
+      "is_active": true,
+      "last_used_at": "2025-12-03T15:30:00Z"
+    }
+  ],
+  "count": 2
+}
+```
+
+**Errors:**
+- `401` - Unauthorized
+- `500` - Failed to fetch devices
+
+---
+
+### Flutter Integration Guide
+
+#### 1. Setup Firebase Messaging
+
+```dart
+// main.dart
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  
+  // Request notification permissions
+  final messaging = FirebaseMessaging.instance;
+  await messaging.requestPermission(
+    alert: true,
+    badge: true,
+    sound: true,
+  );
+  
+  runApp(MyApp());
+}
+```
+
+#### 2. Register Device Token
+
+```dart
+class NotificationService {
+  final String baseUrl;
+  String? accessToken;
+  
+  Future<void> registerDevice() async {
+    // Get FCM token
+    final fcmToken = await FirebaseMessaging.instance.getToken();
+    if (fcmToken == null) return;
+    
+    // Get device info
+    final deviceInfo = await DeviceInfoPlugin().deviceInfo;
+    final deviceId = Platform.isIOS 
+      ? (deviceInfo as IosDeviceInfo).identifierForVendor
+      : (deviceInfo as AndroidDeviceInfo).id;
+    
+    // Register with backend
+    await http.post(
+      Uri.parse('$baseUrl/notifications/register-device'),
+      headers: {
+        'Authorization': 'Bearer $accessToken',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'device_id': deviceId,
+        'fcm_token': fcmToken,
+        'platform': Platform.isIOS ? 'ios' : 'android',
+        'device_name': Platform.isIOS 
+          ? (deviceInfo as IosDeviceInfo).name
+          : (deviceInfo as AndroidDeviceInfo).model,
+        'app_version': '1.0.0',
+      }),
+    );
+  }
+  
+  // Handle token refresh
+  void setupTokenRefresh() {
+    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+      await registerDevice(); // Re-register with new token
+    });
+  }
+}
+```
+
+#### 3. Handle Incoming Notifications
+
+```dart
+class NotificationHandler {
+  void setupNotificationHandlers() {
+    // Foreground notifications
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      showLocalNotification(message);
+    });
+    
+    // Background notification tap
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      handleNotificationTap(message);
+    });
+    
+    // App opened from terminated state via notification
+    FirebaseMessaging.instance.getInitialMessage().then((message) {
+      if (message != null) {
+        handleNotificationTap(message);
+      }
+    });
+  }
+  
+  void handleNotificationTap(RemoteMessage message) {
+    final data = message.data;
+    final deepLink = data['deep_link'];
+    
+    if (deepLink != null) {
+      // Navigate to the deep link
+      Navigator.pushNamed(context, deepLink);
+    }
+  }
+}
+```
+
+#### 4. Update Badge Count
+
+```dart
+class BadgeService {
+  int unreadCount = 0;
+  
+  Future<void> updateBadgeCount() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/notifications/unread-count'),
+      headers: {'Authorization': 'Bearer $accessToken'},
+    );
+    
+    final data = jsonDecode(response.body);
+    unreadCount = data['unread_count'];
+    
+    // Update app badge (iOS/Android)
+    FlutterAppBadger.updateBadgeCount(unreadCount);
+  }
+}
+```
+
+---
+
+### Environment Variables
+
+```bash
+# Firebase Cloud Messaging (FCM)
+FCM_SERVER_KEY=your-firebase-server-key          # Legacy server key (simpler)
+FCM_PROJECT_ID=your-firebase-project-id           # For v1 API
+FCM_SERVICE_ACCOUNT_PATH=/path/to/service-account.json  # For v1 API
+```
+
+**Getting FCM Server Key:**
+1. Go to [Firebase Console](https://console.firebase.google.com/)
+2. Select your project
+3. Go to Project Settings → Cloud Messaging
+4. Copy the Server Key (Legacy)
+
+---
+
+### Notification Queue Statistics (Admin)
+
+Get notification queue statistics for monitoring.
+
+**Endpoint:** `GET /admin/notifications/queue-stats`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "pending": 15,
+  "delayed": 5,
+  "dead_letter": 2
+}
+```
+
+**Metrics:**
+- `pending` - Notifications waiting to be sent
+- `delayed` - Notifications delayed (quiet hours, retry backoff)
+- `dead_letter` - Failed notifications after max retries
+
+---
+
+### Automatic Notifications
+
+The system automatically sends notifications for these events:
+
+| Event | Type | Recipients |
+|-------|------|------------|
+| New order created | `order` | Brand owner |
+| Order status changed | `order` | Brand owner |
+| Payment received | `payment` | Brand owner |
+| Payment failed | `payment` | Brand owner |
+| Refund processed | `payment` | Brand owner |
+| Content plan complete | `content` | User who created |
+| New conversation | `chat` | Brand owner |
+| Customer message | `chat` | Brand owner |
+
+---
+
 ## Error Codes
 
 All error responses follow this format:
@@ -4805,6 +6023,109 @@ const createPost = async (postData) => {
 ---
 
 ## 📝 Changelog
+
+### 💬 Version 2.10.0 - Conversation Management API
+
+**🎯 NEW FEATURE: Full Conversation Management Endpoints**
+
+Now you can access and manage AI chatbot conversations via API! Previously, conversations were only accessible through analytics, but now you have full CRUD access.
+
+**New Endpoints:**
+- `GET /brands/:id/conversations` - List all conversations with filtering
+- `GET /brands/:id/conversations/stats` - Conversation statistics
+- `GET /conversations/:id` - Get conversation with messages
+- `GET /conversations/:id/messages` - Get messages (paginated)
+- `PATCH /conversations/:id` - Update conversation
+- `POST /conversations/:id/close` - Close conversation
+
+**Features:**
+- 📋 **List & Filter** - Filter by state, platform, language, customer search
+- 📜 **Message History** - Full conversation with AI analysis
+- 🔍 **AI Insights** - Intent detection, sentiment, extracted entities
+- ✏️ **Manual Updates** - Edit customer info, change state
+- 📊 **Statistics** - Conversion rates, language & platform distribution
+- ⏰ **Active Filter** - Find conversations with recent activity
+
+**Filter Examples:**
+```bash
+# Active Facebook conversations in Lao
+GET /brands/current/conversations?platform=facebook&language=lo&active=true
+
+# Conversations that converted to orders
+GET /brands/current/conversations?converted=true
+
+# Search by customer name
+GET /brands/current/conversations?search=ສົມຈິດ
+```
+
+**Use Cases:**
+- Customer support dashboard
+- Manual intervention in chatbot conversations
+- Analytics and reporting
+- Export conversation data
+
+---
+
+### 🔔 Version 2.9.0 - Push Notifications (Phase 5 - Partial)
+
+**🎯 NEW FEATURE: Push Notification System for Flutter Mobile Apps**
+
+Complete push notification system using Firebase Cloud Messaging (FCM) to keep users informed in real-time.
+
+**Core Features:**
+- 📱 **FCM Integration** - Push notifications to iOS, Android, and Web
+- 📥 **Notification Inbox** - Store all notifications for in-app viewing
+- ⚙️ **User Preferences** - Control which notifications to receive
+- 🌙 **Quiet Hours** - Respect user's rest time (22:00 - 08:00)
+- 📲 **Multi-device** - Send to all user's registered devices
+- 🔄 **Retry Logic** - Automatic retries with exponential backoff
+- 💀 **Dead Letter Queue** - Store failed notifications for analysis
+- 🔐 **Secure** - FCM tokens never exposed in responses
+
+**Automatic Notifications:**
+- 🛒 New order received → Brand owner
+- 💰 Payment received → Brand owner
+- ✨ Content plan complete → User who created
+- 💬 New conversation/message → Brand owner
+
+**New Endpoints:**
+- `POST /notifications/register-device` - Register FCM token
+- `DELETE /notifications/unregister-device/:device_id` - Remove device
+- `GET /notifications` - List notification inbox
+- `GET /notifications/unread-count` - Badge count
+- `PATCH /notifications/:id/read` - Mark as read
+- `PATCH /notifications/read-all` - Mark all as read
+- `DELETE /notifications/:id` - Delete notification
+- `GET /notifications/preferences` - Get preferences
+- `PUT /notifications/preferences` - Update preferences
+- `GET /notifications/devices` - List registered devices
+- `GET /admin/notifications/queue-stats` - Queue statistics
+
+**New Database Tables:**
+- `device_tokens` - FCM tokens per user/device
+- `notifications` - Notification inbox/history
+- `notification_preferences` - User notification settings
+
+**New Environment Variables:**
+```bash
+FCM_SERVER_KEY=your-firebase-server-key
+FCM_PROJECT_ID=your-firebase-project-id
+FCM_SERVICE_ACCOUNT_PATH=/path/to/service-account.json
+```
+
+**Architecture:**
+```
+Event → NotificationService → Redis Queue → Worker (3 threads) → FCM → Device
+```
+
+**Benefits:**
+- ✅ Non-blocking API responses
+- ✅ Handles millions of notifications
+- ✅ Automatic retry on failures
+- ✅ Respects user preferences
+- ✅ Works with Flutter `firebase_messaging` package
+
+---
 
 ### 📊 Version 2.8.0 - Analytics Dashboard
 
@@ -5131,6 +6452,6 @@ GET /content-plans/:id → 200 OK
 ---
 
 **Last Updated:** 2025-12-04  
-**Version:** 2.8.0 - Analytics Dashboard  
+**Version:** 2.10.0 - Conversation Management  
 **Follows:** Stripe, GitHub, Shopify patterns  
-**NEW:** Analytics Dashboard! 📊 Revenue charts, conversation metrics, content performance & more! 📈💰💬
+**NEW:** Conversation Management API! 💬 List, view, filter conversations & messages. Full chatbot conversation access! 📱
