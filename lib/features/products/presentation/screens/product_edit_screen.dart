@@ -109,11 +109,25 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           _selectedImage!.path,
           filename: 'product_image.jpg',
         ),
-        'type': 'product',
       });
 
-      final response = await dio.post('/brands/current/assets', data: formData);
-      return response.data['url'] as String?;
+      // Upload product image via product image endpoint
+      final response = await dio.post(
+        '/brands/current/products/upload-image',
+        data: formData,
+      );
+
+      // Response: { "url": "..." } or { "image_url": "..." }
+      return response.data['url'] as String? ??
+          response.data['image_url'] as String?;
+    } on DioException catch (e) {
+      print('ERROR - Uploading image: $e');
+      // If endpoint doesn't exist yet, the image won't be uploaded
+      // User can still add image_url manually if they have an external URL
+      if (e.response?.statusCode == 404) {
+        print('Product image upload endpoint not available yet');
+      }
+      return null;
     } catch (e) {
       print('ERROR - Uploading image: $e');
       return null;

@@ -20,7 +20,6 @@ class UploadAssetsScreen extends StatefulWidget {
 class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
   final ImagePicker _picker = ImagePicker();
   XFile? _logoImage;
-  final List<XFile> _productImages = [];
   bool _isUploading = false;
 
   Future<void> _pickLogo() async {
@@ -39,27 +38,10 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
     }
   }
 
-  Future<void> _pickProducts() async {
-    try {
-      final images = await _picker.pickMultiImage(
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
-      );
-      if (images.isNotEmpty) {
-        setState(() {
-          _productImages.clear();
-          _productImages.addAll(images);
-        });
-      }
-    } catch (e) {
-      _showError('Error picking images: $e');
-    }
-  }
-
-  Future<void> _uploadAssets() async {
-    if (_logoImage == null && _productImages.isEmpty) {
-      _showError('Please select at least one image');
+  Future<void> _uploadLogo() async {
+    if (_logoImage == null) {
+      // No logo selected, skip to next step
+      _goToNextStep();
       return;
     }
 
@@ -67,67 +49,41 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
 
     try {
       final dio = DioClient().dio;
-      int uploadedCount = 0;
 
-      // Upload logo
-      if (_logoImage != null) {
-        final formData = dio_lib.FormData.fromMap({
-          'type': 'logo',
-          'file': await dio_lib.MultipartFile.fromFile(
-            _logoImage!.path,
-            filename: 'logo.jpg',
-          ),
-        });
+      // Upload logo using NEW API: POST /brands/:id/logo
+      final formData = dio_lib.FormData.fromMap({
+        'file': await dio_lib.MultipartFile.fromFile(
+          _logoImage!.path,
+          filename: 'logo.jpg',
+        ),
+      });
 
-        final response = await dio.post(
-          '/brands/${widget.brandId}/assets',
-          data: formData,
-        );
+      final response = await dio.post(
+        '/brands/${widget.brandId}/logo',
+        data: formData,
+      );
 
-        // API returns: { "id": "...", "url": "...", "type": "logo" }
-        if (response.data != null) {
-          uploadedCount++;
-          print('Logo uploaded: ${response.data['url']}');
-        }
-      }
-
-      // Upload products
-      for (final product in _productImages) {
-        final formData = dio_lib.FormData.fromMap({
-          'type': 'product',
-          'file': await dio_lib.MultipartFile.fromFile(
-            product.path,
-            filename: 'product_${DateTime.now().millisecondsSinceEpoch}.jpg',
-          ),
-        });
-
-        final response = await dio.post(
-          '/brands/${widget.brandId}/assets',
-          data: formData,
-        );
-
-        if (response.data != null) {
-          uploadedCount++;
-          print('Product uploaded: ${response.data['url']}');
-        }
+      // Response: { "message": "...", "logo_url": "...", "brand": {...} }
+      if (response.data != null) {
+        print('Logo uploaded: ${response.data['logo_url']}');
       }
 
       if (mounted) {
-        AppSnackBar.showSuccess(
-          context,
-          '$uploadedCount asset(s) uploaded successfully',
-        );
-        // Redirect to AI Content Planning Wizard
-        context.go('/content-planning/intro');
+        AppSnackBar.showSuccess(context, 'Logo uploaded successfully!');
+        _goToNextStep();
       }
     } catch (e) {
       // Log technical details
-      print('ERROR - Asset Upload Failed: $e');
-
-      _showError('Unable to upload assets. Please try again.');
+      print('ERROR - Logo Upload Failed: $e');
+      _showError('Unable to upload logo. Please try again.');
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
+  }
+
+  void _goToNextStep() {
+    // Redirect to AI Content Planning Wizard
+    context.go('/content-planning/intro');
   }
 
   void _skip() {
@@ -144,7 +100,7 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
-        title: const Text('Upload Assets'),
+        title: const Text('Upload Logo'),
         actions: [
           TextButton(
             onPressed: _isUploading ? null : _skip,
@@ -184,10 +140,10 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
               ),
               const SizedBox(height: 32),
 
-              Text('Upload Your Brand Assets', style: AppTextStyles.h1),
+              Text('Upload Your Brand Logo', style: AppTextStyles.h1),
               const SizedBox(height: 8),
               Text(
-                'Add your logo and product photos for AI to use',
+                'Add your logo so AI can use it in your content',
                 style: AppTextStyles.body.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -200,12 +156,14 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
               GestureDetector(
                 onTap: _pickLogo,
                 child: Container(
-                  height: 150,
+                  height: 200,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: AppColors.divider,
+                      color: _logoImage != null
+                          ? AppColors.primary
+                          : AppColors.divider,
                       width: 2,
                       style: BorderStyle.solid,
                     ),
@@ -216,98 +174,86 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
                           children: [
                             Icon(
                               Icons.add_photo_alternate,
-                              size: 48,
+                              size: 64,
                               color: AppColors.textSecondary,
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 12),
                             Text(
                               'Tap to upload logo',
                               style: AppTextStyles.body.copyWith(
                                 color: AppColors.textSecondary,
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'PNG, JPG up to 5MB',
+                              style: AppTextStyles.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
                           ],
                         )
-                      : ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.file(
-                            File(_logoImage!.path),
-                            fit: BoxFit.cover,
-                          ),
+                      : Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.file(
+                                File(_logoImage!.path),
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                            Positioned(
+                              top: 8,
+                              right: 8,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: IconButton(
+                                  icon: const Icon(Icons.close,
+                                      color: Colors.white, size: 20),
+                                  onPressed: () {
+                                    setState(() => _logoImage = null);
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 24),
 
-              // Products Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Product Photos', style: AppTextStyles.h3),
-                  TextButton.icon(
-                    onPressed: _pickProducts,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              if (_productImages.isEmpty)
-                Container(
-                  height: 150,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.divider,
-                      width: 2,
-                      style: BorderStyle.solid,
+              // Info card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lightbulb_outline, color: AppColors.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'You can add product photos later when creating products in the Products section.',
+                        style: AppTextStyles.small.copyWith(
+                          color: AppColors.primary,
+                        ),
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.image,
-                        size: 48,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'No products added yet',
-                        style: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                  ),
-                  itemCount: _productImages.length,
-                  itemBuilder: (context, index) {
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(_productImages[index].path),
-                        fit: BoxFit.cover,
-                      ),
-                    );
-                  },
+                  ],
                 ),
+              ),
               const SizedBox(height: 40),
 
-              // Upload Button
+              // Continue Button
               ElevatedButton(
-                onPressed: _isUploading ? null : _uploadAssets,
+                onPressed: _isUploading ? null : _uploadLogo,
                 child: _isUploading
                     ? const SizedBox(
                         height: 20,
@@ -317,7 +263,9 @@ class _UploadAssetsScreenState extends State<UploadAssetsScreen> {
                           valueColor: AlwaysStoppedAnimation(Colors.white),
                         ),
                       )
-                    : const Text('Complete Setup'),
+                    : Text(_logoImage != null
+                        ? 'Upload & Continue'
+                        : 'Continue Without Logo'),
               ),
             ],
           ),

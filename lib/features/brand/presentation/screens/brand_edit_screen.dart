@@ -102,17 +102,19 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
           _selectedLogo!.path,
           filename: 'logo.jpg',
         ),
-        'type': 'logo',
       });
 
+      // NEW API: POST /brands/:id/logo
       final response = await dio.post(
-        '/brands/${widget.brandId}/assets',
+        '/brands/${widget.brandId}/logo',
         data: formData,
       );
 
+      // Response: { "message": "...", "logo_url": "...", "brand": {...} }
       if (response.data != null && mounted) {
         setState(() {
-          _logoUrl = response.data['url'];
+          _logoUrl =
+              response.data['logo_url'] ?? response.data['brand']?['logo_url'];
           _selectedLogo = null;
         });
         AppSnackBar.showSuccess(context, 'Logo uploaded successfully!');
