@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../../features/brand/presentation/screens/brand_info_screen.dart';
+import '../../features/brand/presentation/screens/brand_edit_screen.dart';
 import '../../features/brand/presentation/screens/upload_assets_screen.dart';
 import '../../features/plans/presentation/screens/plans_dashboard_screen.dart';
 import '../../features/plans/presentation/screens/plan_detail_screen.dart';
@@ -213,6 +214,15 @@ class AppRouter {
         builder: (context, state) {
           final postId = state.pathParameters['id'] ?? '';
           return PostDetailScreen(postId: postId);
+        },
+      ),
+
+      // Brand Edit Route
+      GoRoute(
+        path: '/brand/:id/edit',
+        builder: (context, state) {
+          final brandId = state.pathParameters['id'] ?? '';
+          return BrandEditScreen(brandId: brandId);
         },
       ),
     ],
