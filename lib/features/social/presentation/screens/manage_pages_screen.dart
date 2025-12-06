@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/network/dio_client.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 import '../../../../shared/widgets/app_dialog.dart';
 import '../../data/models/social_page_model.dart';
+import '../../data/providers/social_connections_provider.dart';
 
 /// Screen for managing connected Facebook/Instagram pages
-class ManagePagesScreen extends StatefulWidget {
+class ManagePagesScreen extends ConsumerStatefulWidget {
   final String platform; // 'facebook' or 'all'
 
   const ManagePagesScreen({
@@ -19,43 +19,17 @@ class ManagePagesScreen extends StatefulWidget {
   });
 
   @override
-  State<ManagePagesScreen> createState() => _ManagePagesScreenState();
+  ConsumerState<ManagePagesScreen> createState() => _ManagePagesScreenState();
 }
 
-class _ManagePagesScreenState extends State<ManagePagesScreen> {
-  bool _isLoading = true;
-  List<PageConnection> _connections = [];
-
+class _ManagePagesScreenState extends ConsumerState<ManagePagesScreen> {
   @override
   void initState() {
     super.initState();
-    _loadConnectedPages();
-  }
-
-  Future<void> _loadConnectedPages() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final dio = DioClient().dio;
-      String endpoint = '/brands/current/social/pages';
-      if (widget.platform != 'all') {
-        endpoint += '?platform=${widget.platform}';
-      }
-
-      final response = await dio.get(endpoint);
-      final data = response.data['data'] as List? ?? [];
-
-      setState(() {
-        _connections = data.map((e) => PageConnection.fromJson(e)).toList();
-      });
-    } on DioException catch (e) {
-      print('ERROR - Loading connected pages: $e');
-      if (mounted) {
-        AppSnackBar.showError(context, 'Failed to load connected pages');
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+    // Load connections when screen initializes
+    Future.microtask(() {
+      ref.read(socialConnectionsProvider.notifier).loadConnections();
+    });
   }
 
   Future<void> _updatePageSettings(
@@ -63,57 +37,23 @@ class _ManagePagesScreenState extends State<ManagePagesScreen> {
     bool? aiEnabled,
     bool? autoPostEnabled,
   }) async {
-    try {
-      final dio = DioClient().dio;
-      final data = <String, dynamic>{};
-      if (aiEnabled != null) data['ai_enabled'] = aiEnabled;
-      if (autoPostEnabled != null) data['auto_post_enabled'] = autoPostEnabled;
+    final success =
+        await ref.read(socialConnectionsProvider.notifier).updatePageSettings(
+              connection.connectionId,
+              aiEnabled: aiEnabled,
+              autoPostEnabled: autoPostEnabled,
+            );
 
-      await dio.patch(
-        '/brands/current/social/pages/${connection.connectionId}',
-        data: data,
-      );
-
-      // Update local state
-      setState(() {
-        final index = _connections.indexWhere(
-          (c) => c.connectionId == connection.connectionId,
-        );
-        if (index != -1) {
-          _connections[index] = PageConnection(
-            connectionId: connection.connectionId,
-            platform: connection.platform,
-            pageId: connection.pageId,
-            pageName: connection.pageName,
-            pictureUrl: connection.pictureUrl,
-            category: connection.category,
-            followersCount: connection.followersCount,
-            status: connection.status,
-            aiEnabled: aiEnabled ?? connection.aiEnabled,
-            autoPostEnabled: autoPostEnabled ?? connection.autoPostEnabled,
-            connectedAt: connection.connectedAt,
-            lastActivityAt: connection.lastActivityAt,
-            linkedFacebookPageId: connection.linkedFacebookPageId,
-            stats: connection.stats,
-          );
-        }
-      });
-
-      if (mounted) {
-        AppSnackBar.showSuccess(context, 'Settings updated');
-      }
-    } on DioException catch (e) {
-      print('ERROR - Updating settings: $e');
-      if (mounted) {
-        AppSnackBar.showError(context, 'Failed to update settings');
-      }
+    if (success && mounted) {
+      AppSnackBar.showSuccess(context, 'Settings updated');
     }
   }
 
   Future<void> _disconnectPage(PageConnection connection) async {
     // Check if this is a Facebook page with linked Instagram
+    final state = ref.read(socialConnectionsProvider);
     final hasLinkedInstagram = connection.isFacebook &&
-        _connections.any(
+        state.connections.any(
           (c) => c.linkedFacebookPageId == connection.pageId,
         );
 
@@ -134,37 +74,49 @@ class _ManagePagesScreenState extends State<ManagePagesScreen> {
 
     if (!confirmed) return;
 
-    try {
-      final dio = DioClient().dio;
-      await dio.delete(
-        '/brands/current/social/pages/${connection.connectionId}',
-        data: hasLinkedInstagram ? {'disconnect_linked_instagram': true} : null,
-      );
+    final success =
+        await ref.read(socialConnectionsProvider.notifier).disconnectPage(
+              connection.connectionId,
+              disconnectLinkedInstagram: hasLinkedInstagram,
+            );
 
-      await _loadConnectedPages();
-
-      if (mounted) {
-        AppSnackBar.showSuccess(context, '${connection.pageName} disconnected');
-      }
-    } on DioException catch (e) {
-      print('ERROR - Disconnecting page: $e');
-      if (mounted) {
-        AppSnackBar.showError(context, 'Failed to disconnect page');
-      }
+    if (success && mounted) {
+      AppSnackBar.showSuccess(context, '${connection.pageName} disconnected');
     }
   }
 
   Future<void> _reconnectPage(PageConnection connection) async {
-    // Navigate to page selection with reconnection context
-    // This will trigger Facebook login again
-    context.pop(); // Go back and trigger connect flow again
+    // Navigate back to connect flow with reconnection context
+    context.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final facebookPages = _connections.where((c) => c.isFacebook).toList();
-    final instagramAccounts = _connections.where((c) => c.isInstagram).toList();
-    final expiredConnections = _connections.where((c) => c.isExpired).toList();
+    // Watch the state from Riverpod
+    final state = ref.watch(socialConnectionsProvider);
+    final allConnections = state.connections;
+    final isLoading = state.isLoading;
+
+    // Filter based on platform
+    List<PageConnection> connections;
+    if (widget.platform == 'all') {
+      connections = allConnections;
+    } else {
+      connections =
+          allConnections.where((c) => c.platform == widget.platform).toList();
+    }
+
+    final facebookPages = connections.where((c) => c.isFacebook).toList();
+    final instagramAccounts = connections.where((c) => c.isInstagram).toList();
+    final expiredConnections = connections.where((c) => c.isExpired).toList();
+
+    // Listen for errors
+    ref.listen<SocialConnectionsState>(socialConnectionsProvider, (prev, next) {
+      if (next.error != null && prev?.error != next.error) {
+        AppSnackBar.showError(context, next.error!);
+        ref.read(socialConnectionsProvider.notifier).clearError();
+      }
+    });
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -176,11 +128,13 @@ class _ManagePagesScreenState extends State<ManagePagesScreen> {
           onPressed: () => context.pop(),
         ),
       ),
-      body: _isLoading
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: _loadConnectedPages,
-              child: _connections.isEmpty
+              onRefresh: () => ref
+                  .read(socialConnectionsProvider.notifier)
+                  .loadConnections(),
+              child: connections.isEmpty
                   ? _buildEmptyState()
                   : ListView(
                       padding: const EdgeInsets.all(16),

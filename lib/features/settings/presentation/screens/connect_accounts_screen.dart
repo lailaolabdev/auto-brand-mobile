@@ -1,26 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/network/dio_client.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 import '../../../../shared/widgets/app_dialog.dart';
 import '../../../social/data/models/social_page_model.dart';
-import 'package:dio/dio.dart';
+import '../../../social/data/providers/social_connections_provider.dart';
 
-class ConnectAccountsScreen extends StatefulWidget {
+class ConnectAccountsScreen extends ConsumerStatefulWidget {
   const ConnectAccountsScreen({super.key});
 
   @override
-  State<ConnectAccountsScreen> createState() => _ConnectAccountsScreenState();
+  ConsumerState<ConnectAccountsScreen> createState() =>
+      _ConnectAccountsScreenState();
 }
 
-class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
-  bool _isLoading = false;
+class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
   bool _isConnecting = false;
-  List<PageConnection> _connections = [];
 
   // Platform definitions
   final List<SocialPlatform> _platforms = [
@@ -60,34 +59,10 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadConnections();
-  }
-
-  Future<void> _loadConnections() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final dio = DioClient().dio;
-      final response = await dio.get('/brands/current/social/pages');
-
-      final data = response.data['data'] as List? ?? [];
-      setState(() {
-        _connections = data.map((e) => PageConnection.fromJson(e)).toList();
-      });
-    } on DioException catch (e) {
-      print('ERROR - Loading Connections: $e');
-      // Silently handle - will show all platforms as "Not connected"
-      if (e.response?.statusCode != 404) {
-        // Only log non-404 errors
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  /// Get connections for a specific platform
-  List<PageConnection> _getConnectionsForPlatform(String platform) {
-    return _connections.where((c) => c.platform == platform).toList();
+    // Load connections when screen initializes
+    Future.microtask(() {
+      ref.read(socialConnectionsProvider.notifier).loadConnections();
+    });
   }
 
   /// Connect with Facebook SDK and navigate to page selection
@@ -117,9 +92,10 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
             },
           );
 
-          // Refresh connections if pages were connected
-          if (success == true) {
-            await _loadConnections();
+          // Connections are automatically refreshed via Riverpod
+          // No need to manually reload here
+          if (success == true && mounted) {
+            AppSnackBar.showSuccess(context, 'Pages connected successfully!');
           }
         }
       } else if (result.status == LoginStatus.cancelled) {
@@ -146,15 +122,7 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
     setState(() => _isConnecting = true);
 
     try {
-      final dio = DioClient().dio;
-      final response = await dio.get('/brands/current/social/tiktok/connect');
-
-      final oauthUrl = response.data['url'] as String?;
-      if (oauthUrl == null) {
-        throw Exception('No OAuth URL returned');
-      }
-
-      final uri = Uri.parse(oauthUrl);
+      final uri = Uri.parse('https://www.tiktok.com/auth/authorize/');
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
 
@@ -169,21 +137,16 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
           );
 
           if (shouldRefresh) {
-            await _loadConnections();
+            ref.read(socialConnectionsProvider.notifier).loadConnections();
           }
         }
       } else {
         throw Exception('Could not launch browser');
       }
-    } on DioException catch (e) {
-      print('ERROR - TikTok Connect Failed: $e');
-      if (mounted) {
-        AppSnackBar.showError(context, 'TikTok connection not available yet.');
-      }
     } catch (e) {
       print('ERROR - TikTok Connect Failed: $e');
       if (mounted) {
-        AppSnackBar.showError(context, 'Could not open login page.');
+        AppSnackBar.showError(context, 'TikTok connection not available yet.');
       }
     } finally {
       if (mounted) setState(() => _isConnecting = false);
@@ -191,19 +154,35 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
   }
 
   /// Navigate to manage pages screen
-  void _manageFacebookPages() {
-    context.push('/social/manage-pages', extra: {'platform': 'facebook'});
+  void _manageFacebookPages() async {
+    await context.push('/social/manage-pages', extra: {'platform': 'facebook'});
+    // Refresh after returning from manage pages
+    ref.read(socialConnectionsProvider.notifier).loadConnections();
   }
 
   /// Navigate to manage pages (all platforms)
-  void _manageAllPages() {
-    context.push('/social/manage-pages', extra: {'platform': 'all'});
+  void _manageAllPages() async {
+    await context.push('/social/manage-pages', extra: {'platform': 'all'});
+    // Refresh after returning from manage pages
+    ref.read(socialConnectionsProvider.notifier).loadConnections();
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalConnected = _connections.where((c) => c.isConnected).length;
-    final totalExpired = _connections.where((c) => c.isExpired).length;
+    // Watch the state from Riverpod
+    final state = ref.watch(socialConnectionsProvider);
+    final connections = state.connections;
+    final isLoading = state.isLoading;
+    final totalConnected = connections.where((c) => c.isConnected).length;
+    final totalExpired = connections.where((c) => c.isExpired).length;
+
+    // Show error if any
+    ref.listen<SocialConnectionsState>(socialConnectionsProvider, (prev, next) {
+      if (next.error != null && prev?.error != next.error) {
+        AppSnackBar.showError(context, next.error!);
+        ref.read(socialConnectionsProvider.notifier).clearError();
+      }
+    });
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -223,10 +202,12 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
             ),
         ],
       ),
-      body: _isLoading
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: _loadConnections,
+              onRefresh: () => ref
+                  .read(socialConnectionsProvider.notifier)
+                  .loadConnections(),
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -290,12 +271,12 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
                   const SizedBox(height: 24),
 
                   // Facebook/Instagram Card (combined)
-                  _buildFacebookInstagramCard(),
+                  _buildFacebookInstagramCard(state),
 
                   const SizedBox(height: 12),
 
                   // TikTok Card
-                  _buildTikTokCard(),
+                  _buildTikTokCard(state),
 
                   const SizedBox(height: 24),
 
@@ -313,11 +294,11 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
     );
   }
 
-  Widget _buildFacebookInstagramCard() {
-    final fbConnections = _getConnectionsForPlatform('facebook');
-    final igConnections = _getConnectionsForPlatform('instagram');
-    final fbCount = fbConnections.where((c) => c.isConnected).length;
-    final igCount = igConnections.where((c) => c.isConnected).length;
+  Widget _buildFacebookInstagramCard(SocialConnectionsState state) {
+    final fbConnections = state.facebookConnections;
+    final igConnections = state.instagramConnections;
+    final fbCount = state.facebookCount;
+    final igCount = state.instagramCount;
     final hasAnyConnections = fbCount > 0 || igCount > 0;
     final hasExpired = fbConnections.any((c) => c.isExpired) ||
         igConnections.any((c) => c.isExpired);
@@ -526,8 +507,8 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
     );
   }
 
-  Widget _buildTikTokCard() {
-    final tiktokConnections = _getConnectionsForPlatform('tiktok');
+  Widget _buildTikTokCard(SocialConnectionsState state) {
+    final tiktokConnections = state.tiktokConnections;
     final isConnected = tiktokConnections.any((c) => c.isConnected);
     final hasExpired = tiktokConnections.any((c) => c.isExpired);
 

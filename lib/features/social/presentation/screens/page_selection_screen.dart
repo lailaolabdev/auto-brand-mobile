@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:dio/dio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/network/dio_client.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 import '../../data/models/social_page_model.dart';
+import '../../data/providers/social_connections_provider.dart';
 
 /// Screen for selecting Facebook Pages and Instagram accounts to connect
-class PageSelectionScreen extends StatefulWidget {
+class PageSelectionScreen extends ConsumerStatefulWidget {
   final String accessToken;
   final String? userName;
 
@@ -20,13 +20,12 @@ class PageSelectionScreen extends StatefulWidget {
   });
 
   @override
-  State<PageSelectionScreen> createState() => _PageSelectionScreenState();
+  ConsumerState<PageSelectionScreen> createState() =>
+      _PageSelectionScreenState();
 }
 
-class _PageSelectionScreenState extends State<PageSelectionScreen> {
-  bool _isLoading = true;
+class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
   bool _isConnecting = false;
-  List<FacebookPage> _pages = [];
   final Set<String> _selectedPageIds = {};
   final Map<String, bool> _instagramSelection =
       {}; // pageId -> connectInstagram
@@ -34,49 +33,19 @@ class _PageSelectionScreenState extends State<PageSelectionScreen> {
   @override
   void initState() {
     super.initState();
-    _loadAvailablePages();
+    // Load available pages when screen initializes
+    Future.microtask(() {
+      ref.read(availablePagesProvider.notifier).loadAvailablePages(
+            widget.accessToken,
+          );
+    });
   }
 
-  Future<void> _loadAvailablePages() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final dio = DioClient().dio;
-      final response = await dio.post(
-        '/brands/current/social/facebook/available-pages',
-        data: {'access_token': widget.accessToken},
-      );
-
-      final data = response.data['data'] as List? ?? [];
-      setState(() {
-        _pages = data.map((e) => FacebookPage.fromJson(e)).toList();
-        // Pre-select pages that are not already connected
-        for (final page in _pages) {
-          if (!page.isConnected) {
-            _selectedPageIds.add(page.pageId);
-            // Default: connect Instagram if available
-            if (page.hasInstagram && !page.instagramAccount!.isConnected) {
-              _instagramSelection[page.pageId] = true;
-            }
-          }
-        }
-      });
-    } on DioException catch (e) {
-      print('ERROR - Loading pages: $e');
-      final errorMessage = e.response?.data['error'] as String?;
-      if (mounted) {
-        AppSnackBar.showError(
-          context,
-          errorMessage ?? 'Failed to load Facebook pages',
-        );
-        // Go back if we can't load pages
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) context.pop();
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+  @override
+  void dispose() {
+    // Clear the available pages state when leaving the screen
+    ref.read(availablePagesProvider.notifier).clear();
+    super.dispose();
   }
 
   void _togglePageSelection(FacebookPage page) {
@@ -110,44 +79,24 @@ class _PageSelectionScreenState extends State<PageSelectionScreen> {
     setState(() => _isConnecting = true);
 
     try {
-      final dio = DioClient().dio;
-      final request = ConnectPagesRequest(
-        accessToken: widget.accessToken,
-        pages: _selectedPageIds.map((pageId) {
-          return PageToConnect(
-            pageId: pageId,
-            connectInstagram: _instagramSelection[pageId] ?? true,
-          );
-        }).toList(),
-      );
-
-      final response = await dio.post(
-        '/brands/current/social/connect-pages',
-        data: request.toJson(),
-      );
-
-      final summary = response.data['summary'] as Map<String, dynamic>?;
-      final fbCount =
-          summary?['facebook_pages_connected'] ?? _selectedPageIds.length;
-      final igCount = summary?['instagram_accounts_connected'] ?? 0;
-
-      if (mounted) {
-        // Show success and navigate back
-        AppSnackBar.showSuccess(
-          context,
-          'Connected $fbCount pages${igCount > 0 ? ' + $igCount Instagram' : ''}!',
+      final pages = _selectedPageIds.map((pageId) {
+        return PageToConnect(
+          pageId: pageId,
+          connectInstagram: _instagramSelection[pageId] ?? true,
         );
-        // Pop back to Connect Accounts Screen
-        context.pop(true); // Pass true to indicate success
-      }
-    } on DioException catch (e) {
-      print('ERROR - Connecting pages: $e');
-      final errorMessage = e.response?.data['error'] as String?;
-      if (mounted) {
-        AppSnackBar.showError(
-          context,
-          errorMessage ?? 'Failed to connect pages',
-        );
+      }).toList();
+
+      final success =
+          await ref.read(socialConnectionsProvider.notifier).connectPages(
+                accessToken: widget.accessToken,
+                pages: pages,
+              );
+
+      if (success && mounted) {
+        // Pop back with success
+        context.pop(true);
+      } else if (mounted) {
+        AppSnackBar.showError(context, 'Failed to connect pages');
       }
     } finally {
       if (mounted) setState(() => _isConnecting = false);
@@ -164,6 +113,36 @@ class _PageSelectionScreenState extends State<PageSelectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch the available pages state
+    final state = ref.watch(availablePagesProvider);
+    final pages = state.pages;
+    final isLoading = state.isLoading;
+    final error = state.error;
+    final userName = state.userName ?? widget.userName;
+
+    // Listen for errors
+    ref.listen<AvailablePagesState>(availablePagesProvider, (prev, next) {
+      if (next.error != null && prev?.error != next.error) {
+        AppSnackBar.showError(context, next.error!);
+        // Go back if we can't load pages
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) context.pop();
+        });
+      }
+    });
+
+    // Pre-select pages that are not already connected (on first load)
+    if (!isLoading && pages.isNotEmpty && _selectedPageIds.isEmpty) {
+      for (final page in pages) {
+        if (!page.isConnected) {
+          _selectedPageIds.add(page.pageId);
+          if (page.hasInstagram && !page.instagramAccount!.isConnected) {
+            _instagramSelection[page.pageId] = true;
+          }
+        }
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -174,60 +153,100 @@ class _PageSelectionScreenState extends State<PageSelectionScreen> {
           onPressed: () => context.pop(),
         ),
       ),
-      body: _isLoading
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  color: AppColors.primary.withOpacity(0.1),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: AppColors.primary,
-                        child: const Icon(Icons.facebook, color: Colors.white),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Logged in as ${widget.userName ?? 'Facebook User'}',
-                              style: AppTextStyles.bodyMedium,
+          : error != null
+              ? _buildErrorState(error)
+              : Column(
+                  children: [
+                    // Header
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      color: AppColors.primary.withOpacity(0.1),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: AppColors.primary,
+                            child:
+                                const Icon(Icons.facebook, color: Colors.white),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Logged in as ${userName ?? 'Facebook User'}',
+                                  style: AppTextStyles.bodyMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Select pages to connect with AI chatbot',
+                                  style: AppTextStyles.small.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Select pages to connect with AI chatbot',
-                              style: AppTextStyles.small.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
+                    ),
 
-                // Pages List
-                Expanded(
-                  child: _pages.isEmpty
-                      ? _buildEmptyState()
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _pages.length,
-                          itemBuilder: (context, index) {
-                            return _buildPageCard(_pages[index]);
-                          },
-                        ),
-                ),
+                    // Pages List
+                    Expanded(
+                      child: pages.isEmpty
+                          ? _buildEmptyState()
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: pages.length,
+                              itemBuilder: (context, index) {
+                                return _buildPageCard(pages[index]);
+                              },
+                            ),
+                    ),
 
-                // Bottom Action Bar
-                if (_pages.isNotEmpty) _buildBottomBar(),
-              ],
+                    // Bottom Action Bar
+                    if (pages.isNotEmpty) _buildBottomBar(),
+                  ],
+                ),
+    );
+  }
+
+  Widget _buildErrorState(String error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 64,
+              color: AppColors.error,
             ),
+            const SizedBox(height: 16),
+            Text(
+              'Failed to Load Pages',
+              style: AppTextStyles.h3,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              error,
+              style: AppTextStyles.body.copyWith(
+                color: AppColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () => context.pop(),
+              child: const Text('Go Back'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
