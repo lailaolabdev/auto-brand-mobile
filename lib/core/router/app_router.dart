@@ -18,6 +18,8 @@ import '../../features/plans/data/models/content_plan_model.dart';
 import '../../features/calendar/presentation/screens/calendar_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/settings/presentation/screens/connect_accounts_screen.dart';
+import '../../features/social/presentation/screens/page_selection_screen.dart';
+import '../../features/social/presentation/screens/manage_pages_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
 import '../../features/content_planning/presentation/screens/planning_intro_screen.dart';
 import '../../features/content_planning/presentation/screens/goals_screen.dart';
@@ -205,6 +207,30 @@ class AppRouter {
       GoRoute(
         path: '/connect-accounts',
         builder: (context, state) => const ConnectAccountsScreen(),
+      ),
+
+      // Social Page Selection Route
+      GoRoute(
+        path: '/social/select-pages',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final accessToken = extra?['accessToken'] as String? ?? '';
+          final userName = extra?['userName'] as String?;
+          return PageSelectionScreen(
+            accessToken: accessToken,
+            userName: userName,
+          );
+        },
+      ),
+
+      // Social Manage Pages Route
+      GoRoute(
+        path: '/social/manage-pages',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final platform = extra?['platform'] as String? ?? 'all';
+          return ManagePagesScreen(platform: platform);
+        },
       ),
       GoRoute(
         path: '/products/new',
