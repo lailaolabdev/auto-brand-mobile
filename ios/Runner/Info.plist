@@ -49,9 +49,9 @@
 	<!-- Facebook SDK Configuration -->
 	<!-- Replace YOUR_FACEBOOK_APP_ID with your actual Facebook App ID -->
 	<key>FacebookAppID</key>
-	<string>YOUR_FACEBOOK_APP_ID</string>
+	<string>694959341044795</string>
 	<key>FacebookClientToken</key>
-	<string>YOUR_FACEBOOK_CLIENT_TOKEN</string>
+	<string>eed01246e0cb995a03996e8678012931</string>
 	<key>FacebookDisplayName</key>
 	<string>Auto Brand</string>
 	
@@ -61,7 +61,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>fbYOUR_FACEBOOK_APP_ID</string>
+				<string>fb694959341044795</string>
 				<string>autobrand</string>
 			</array>
 		</dict>

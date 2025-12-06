@@ -5,8 +5,8 @@
     <!-- Facebook SDK Configuration -->
     <!-- Replace these with your actual Facebook App credentials -->
     <!-- Get them from: https://developers.facebook.com/apps -->
-    <string name="facebook_app_id">YOUR_FACEBOOK_APP_ID</string>
-    <string name="facebook_client_token">YOUR_FACEBOOK_CLIENT_TOKEN</string>
-    <string name="fb_login_protocol_scheme">fbYOUR_FACEBOOK_APP_ID</string>
+    <string name="facebook_app_id">694959341044795</string>
+    <string name="facebook_client_token">eed01246e0cb995a03996e8678012931</string>
+    <string name="fb_login_protocol_scheme">fb694959341044795</string>
 </resources>
 

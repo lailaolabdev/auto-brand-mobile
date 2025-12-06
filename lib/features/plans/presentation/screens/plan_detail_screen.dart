@@ -289,7 +289,7 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               // Image thumbnail
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: post.imageUrl != null
+                child: (post.imageUrl != null && post.imageUrl!.isNotEmpty)
                     ? CachedNetworkImage(
                         imageUrl: post.imageUrl!,
                         width: 60,

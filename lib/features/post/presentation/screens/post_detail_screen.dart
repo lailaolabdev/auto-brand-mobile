@@ -170,27 +170,25 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Image
-            if (_post!.imageUrl != null)
+            if (_post!.imageUrl != null && _post!.imageUrl!.isNotEmpty)
               CachedNetworkImage(
                 imageUrl: _post!.imageUrl!,
                 height: 300,
                 fit: BoxFit.cover,
-                placeholder:
-                    (context, url) => Container(
-                      height: 300,
-                      color: AppColors.surface,
-                      child: const Center(child: CircularProgressIndicator()),
-                    ),
-                errorWidget:
-                    (context, url, error) => Container(
-                      height: 300,
-                      color: AppColors.surface,
-                      child: Icon(
-                        Icons.error,
-                        color: AppColors.error,
-                        size: 48,
-                      ),
-                    ),
+                placeholder: (context, url) => Container(
+                  height: 300,
+                  color: AppColors.surface,
+                  child: const Center(child: CircularProgressIndicator()),
+                ),
+                errorWidget: (context, url, error) => Container(
+                  height: 300,
+                  color: AppColors.surface,
+                  child: Icon(
+                    Icons.error,
+                    color: AppColors.error,
+                    size: 48,
+                  ),
+                ),
               )
             else
               Container(
@@ -293,19 +291,18 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                   if (_post!.status == 'draft') ...[
                     ElevatedButton.icon(
                       onPressed: _isUpdating ? null : _approvePost,
-                      icon:
-                          _isUpdating
-                              ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation(
-                                    Colors.white,
-                                  ),
+                      icon: _isUpdating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation(
+                                  Colors.white,
                                 ),
-                              )
-                              : const Icon(Icons.check_circle),
+                              ),
+                            )
+                          : const Icon(Icons.check_circle),
                       label: const Text('Approve & Schedule'),
                     ),
                     const SizedBox(height: 12),

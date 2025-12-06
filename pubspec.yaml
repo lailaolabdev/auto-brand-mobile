@@ -42,8 +42,9 @@ dependencies:
   country_code_picker: ^3.0.0
   url_launcher: ^6.2.5
   
-  # Social Auth SDKs (Requires Xcode 15+)
-  flutter_facebook_auth: ^7.0.1
+  # Social Auth SDKs
+  # Note: Version 6.x works with Xcode 14.2, Version 7.x requires Xcode 15+
+  flutter_facebook_auth: ^6.2.0
   
   # Icons
   cupertino_icons: ^1.0.8

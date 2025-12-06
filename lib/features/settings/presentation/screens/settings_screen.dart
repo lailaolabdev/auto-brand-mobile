@@ -86,7 +86,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Row(
                   children: [
                     // Brand Logo/Avatar
-                    _logoUrl != null
+                    (_logoUrl != null && _logoUrl!.isNotEmpty)
                         ? ClipOval(
                             child: CachedNetworkImage(
                               imageUrl: _logoUrl!,

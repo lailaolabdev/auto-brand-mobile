@@ -99,7 +99,8 @@ class _ConnectAccountsScreenState extends State<ConnectAccountsScreen> {
         );
 
         if (result.status == LoginStatus.success) {
-          accessToken = result.accessToken?.tokenString;
+          // Note: Use .token for v6.x, .tokenString for v7.x
+          accessToken = result.accessToken?.token;
 
           // Get user profile for account name
           final userData = await FacebookAuth.instance.getUserData();

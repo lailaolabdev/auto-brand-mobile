@@ -219,7 +219,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
                                         image: FileImage(_selectedLogo!),
                                         fit: BoxFit.cover,
                                       )
-                                    : _logoUrl != null
+                                    : (_logoUrl != null && _logoUrl!.isNotEmpty)
                                         ? DecorationImage(
                                             image: CachedNetworkImageProvider(
                                                 _logoUrl!),
