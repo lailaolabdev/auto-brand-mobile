@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import '../../../../core/network/dio_client.dart';
-import '../../../../core/storage/secure_storage.dart';
 import '../../data/models/chat_event.dart';
 import '../../data/services/chat_websocket_service.dart';
 import '../../data/repositories/chat_repository.dart';
@@ -215,26 +214,18 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   // ============================================================
 
   /// Connect to WebSocket
+  /// WebSocket service will get fresh token from storage automatically
   Future<void> connect() async {
     state = state.copyWith(isLoading: true);
 
     try {
-      final storage = SecureStorage();
-      final token = await storage.getAccessToken();
-
-      if (token != null) {
-        await _wsService.connect(token);
-        state = state.copyWith(
-          isConnected: _wsService.isConnected,
-          isLoading: false,
-          error: null,
-        );
-      } else {
-        state = state.copyWith(
-          isLoading: false,
-          error: 'No access token available',
-        );
-      }
+      // WebSocket service now handles token fetching and refreshing internally
+      await _wsService.connect();
+      state = state.copyWith(
+        isConnected: _wsService.isConnected,
+        isLoading: false,
+        error: null,
+      );
     } catch (e) {
       state = state.copyWith(
         isLoading: false,

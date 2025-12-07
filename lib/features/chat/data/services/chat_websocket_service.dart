@@ -33,12 +33,13 @@ class ChatWebSocketService {
   StreamController<ChatEvent>? _eventController;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
-  String? _accessToken;
+  final SecureStorage _storage = SecureStorage();
 
   WebSocketConnectionState _connectionState =
       WebSocketConnectionState.disconnected;
   int _reconnectAttempts = 0;
   DateTime? _lastPingAt;
+  bool _isRefreshingToken = false;
 
   /// Stream of chat events
   Stream<ChatEvent> get events =>
@@ -51,17 +52,25 @@ class ChatWebSocketService {
   bool get isConnected =>
       _connectionState == WebSocketConnectionState.connected;
 
-  /// Connect to WebSocket server
-  Future<void> connect(String accessToken) async {
+  /// Connect to WebSocket server using FRESH token from storage
+  Future<void> connect([String? providedToken]) async {
     if (_connectionState == WebSocketConnectionState.connecting ||
         _connectionState == WebSocketConnectionState.connected) {
       print('WebSocket: Already connected or connecting');
       return;
     }
 
-    _accessToken = accessToken;
     _connectionState = WebSocketConnectionState.connecting;
-    _eventController = StreamController<ChatEvent>.broadcast();
+    _eventController ??= StreamController<ChatEvent>.broadcast();
+
+    // ALWAYS get fresh token from storage (not cached)
+    final accessToken = providedToken ?? await _storage.getAccessToken();
+
+    if (accessToken == null) {
+      print('WebSocket: No access token available');
+      _connectionState = WebSocketConnectionState.error;
+      return;
+    }
 
     // Debug: Log token info (first 50 chars only for security)
     final tokenPreview = accessToken.length > 50
@@ -69,9 +78,9 @@ class ChatWebSocketService {
         : accessToken;
     print('WebSocket: Token preview: $tokenPreview');
 
-    // Step 1: Validate token with REST API first
+    // Step 1: Validate token with REST API first (this may auto-refresh via Dio interceptor)
     print('WebSocket: Validating token with REST API...');
-    final isTokenValid = await _validateToken(accessToken);
+    final isTokenValid = await _validateToken();
     if (!isTokenValid) {
       print('WebSocket: ❌ Token validation failed, aborting connection');
       _connectionState = WebSocketConnectionState.error;
@@ -79,9 +88,17 @@ class ChatWebSocketService {
     }
     print('WebSocket: ✅ Token is valid');
 
+    // Get fresh token AGAIN after validation (in case Dio interceptor refreshed it)
+    final freshToken = await _storage.getAccessToken();
+    if (freshToken == null) {
+      print('WebSocket: Token was cleared during validation');
+      _connectionState = WebSocketConnectionState.error;
+      return;
+    }
+
     try {
       final uri =
-          Uri.parse('${WebSocketConfig.wsBaseUrl}/ws?token=$accessToken');
+          Uri.parse('${WebSocketConfig.wsBaseUrl}/ws?token=$freshToken');
       print('WebSocket: Connecting to ${WebSocketConfig.wsBaseUrl}/ws');
 
       _channel = WebSocketChannel.connect(uri);
@@ -109,11 +126,11 @@ class ChatWebSocketService {
   }
 
   /// Validate access token by calling REST API
-  /// Uses /brands/current which is a reliable authenticated endpoint
-  Future<bool> _validateToken(String accessToken) async {
+  /// This uses DioClient which has auto-refresh interceptors
+  Future<bool> _validateToken() async {
     try {
       final dio = DioClient().dio;
-      // Use /brands/current instead of /me - more reliable
+      // Use /brands/current - this will auto-refresh token if expired via Dio interceptor
       final response = await dio.get('/brands/current');
 
       if (response.statusCode == 200) {
@@ -127,6 +144,8 @@ class ChatWebSocketService {
           'WebSocket: Token validation error - ${e.response?.statusCode}: ${e.message}');
       if (e.response?.statusCode == 401) {
         print('WebSocket: ❌ Token is expired or invalid (401 Unauthorized)');
+        // Try to refresh token manually
+        return await _refreshToken();
       } else if (e.response?.statusCode == 404) {
         // 404 means no brands yet, but token is still valid (new user)
         print('WebSocket: Token valid but no brands yet (new user)');
@@ -139,6 +158,53 @@ class ChatWebSocketService {
     }
   }
 
+  /// Manually refresh the access token
+  Future<bool> _refreshToken() async {
+    if (_isRefreshingToken) {
+      print('WebSocket: Token refresh already in progress');
+      return false;
+    }
+
+    _isRefreshingToken = true;
+    print('WebSocket: Attempting to refresh token...');
+
+    try {
+      final refreshToken = await _storage.getRefreshToken();
+      if (refreshToken == null) {
+        print('WebSocket: No refresh token available');
+        return false;
+      }
+
+      final dio = DioClient().dio;
+      final response = await dio.post('/auth/refresh-token', data: {
+        'refresh_token': refreshToken,
+      });
+
+      if (response.statusCode == 200) {
+        final newAccessToken = response.data['access_token'];
+        final newRefreshToken = response.data['refresh_token'];
+
+        // Save new tokens
+        await _storage.saveAccessToken(newAccessToken);
+        if (newRefreshToken != null) {
+          await _storage.saveRefreshToken(newRefreshToken);
+        }
+
+        print('WebSocket: ✅ Token refreshed successfully');
+        return true;
+      }
+      return false;
+    } on DioException catch (e) {
+      print('WebSocket: Token refresh failed - ${e.response?.statusCode}');
+      return false;
+    } catch (e) {
+      print('WebSocket: Token refresh exception - $e');
+      return false;
+    } finally {
+      _isRefreshingToken = false;
+    }
+  }
+
   /// Handle incoming message
   void _handleMessage(dynamic data) {
     try {
@@ -146,14 +212,10 @@ class ChatWebSocketService {
       final eventType = jsonData['type'] as String?;
       print('WebSocket: Received - $eventType');
 
-      // Log full error details if it's an error event
+      // Handle error events specially
       if (eventType == 'error') {
-        final errorCode = jsonData['code'] ?? 'unknown';
-        final errorMessage = jsonData['message'] ?? 'No message';
-        print('WebSocket: ❌ Error event received!');
-        print('WebSocket: Error code: $errorCode');
-        print('WebSocket: Error message: $errorMessage');
-        print('WebSocket: Full error data: $jsonData');
+        _handleErrorEvent(jsonData);
+        return;
       }
 
       final event = ChatEvent.fromJson(jsonData);
@@ -166,6 +228,58 @@ class ChatWebSocketService {
     } catch (e) {
       print('WebSocket: Error parsing message - $e');
       print('WebSocket: Raw message: $data');
+    }
+  }
+
+  /// Handle error event from WebSocket
+  void _handleErrorEvent(Map<String, dynamic> jsonData) {
+    final errorCode = jsonData['code'] ?? 'unknown';
+    final errorMessage = jsonData['message'] ?? 'No message';
+    print('WebSocket: ❌ Error event received!');
+    print('WebSocket: Error code: $errorCode');
+    print('WebSocket: Error message: $errorMessage');
+    print('WebSocket: Full error data: $jsonData');
+
+    // Handle TOKEN_EXPIRED specifically
+    if (errorCode == 'TOKEN_EXPIRED' || errorCode == 'INVALID_TOKEN') {
+      print('WebSocket: Token expired - will refresh and reconnect');
+      _handleTokenExpired();
+      return;
+    }
+
+    // For other errors, emit to stream
+    final event = ChatEvent.fromJson(jsonData);
+    _eventController?.add(event);
+  }
+
+  /// Handle token expired error - refresh and reconnect
+  Future<void> _handleTokenExpired() async {
+    // Disconnect current connection
+    _pingTimer?.cancel();
+    _channel?.sink.close();
+    _connectionState = WebSocketConnectionState.disconnected;
+
+    // Try to refresh token
+    final refreshed = await _refreshToken();
+    if (refreshed) {
+      print('WebSocket: Token refreshed, reconnecting...');
+      // Reset reconnect attempts since this is a known issue we handled
+      _reconnectAttempts = 0;
+      // Small delay to ensure token is saved
+      await Future.delayed(const Duration(milliseconds: 500));
+      // Reconnect with fresh token from storage
+      await connect();
+    } else {
+      print('WebSocket: Token refresh failed, cannot reconnect');
+      _connectionState = WebSocketConnectionState.error;
+      // Emit error event so UI can handle it (e.g., redirect to login)
+      _eventController?.add(ErrorEvent(
+        type: 'error',
+        timestamp: DateTime.now(),
+        brandId: '',
+        code: 'AUTH_FAILED',
+        message: 'Session expired. Please login again.',
+      ));
     }
   }
 
@@ -192,11 +306,6 @@ class ChatWebSocketService {
       return;
     }
 
-    if (_accessToken == null) {
-      print('WebSocket: No access token for reconnect');
-      return;
-    }
-
     _connectionState = WebSocketConnectionState.reconnecting;
     _reconnectAttempts++;
 
@@ -211,9 +320,8 @@ class ChatWebSocketService {
 
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
-      if (_accessToken != null) {
-        connect(_accessToken!);
-      }
+      // Always get fresh token from storage when reconnecting
+      connect();
     });
   }
 
@@ -300,8 +408,8 @@ class ChatWebSocketService {
     _reconnectTimer?.cancel();
     _channel?.sink.close();
     _eventController?.close();
+    _eventController = null;
     _connectionState = WebSocketConnectionState.disconnected;
-    _accessToken = null;
     _reconnectAttempts = 0;
   }
 
@@ -330,17 +438,13 @@ final webSocketConnectionStateProvider =
 
 /// Provider to initialize WebSocket connection
 final initWebSocketProvider = FutureProvider.autoDispose<void>((ref) async {
-  final storage = SecureStorage();
-  final token = await storage.getAccessToken();
+  final wsService = ref.read(chatWebSocketServiceProvider);
+  // connect() will get fresh token from storage automatically
+  await wsService.connect();
 
-  if (token != null) {
-    final wsService = ref.read(chatWebSocketServiceProvider);
-    await wsService.connect(token);
-
-    // Update connection state
-    ref.read(webSocketConnectionStateProvider.notifier).state =
-        wsService.connectionState;
-  }
+  // Update connection state
+  ref.read(webSocketConnectionStateProvider.notifier).state =
+      wsService.connectionState;
 });
 
 /// Stream provider for chat events
