@@ -20,15 +20,20 @@ class VerifyOtpScreen extends StatefulWidget {
 class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   final _otpController = TextEditingController();
   bool _isLoading = false;
+  bool _isNavigating = false; // Prevent double navigation
 
   @override
   void dispose() {
-    _otpController.dispose();
+    // Only dispose if not already disposed
+    if (!_isNavigating) {
+      _otpController.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _verifyOTP(String code) async {
-    if (code.length != 6) return;
+    // Prevent multiple calls
+    if (code.length != 6 || _isLoading || _isNavigating) return;
 
     setState(() => _isLoading = true);
 
@@ -46,28 +51,47 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       await storage.saveUserId(response.data['user_id']);
       await storage.savePhoneNumber(widget.phoneNumber);
 
-      if (mounted) {
-        // Check if user has brands
-        final brandsResponse = await dio.get('/brands');
-        final brands = brandsResponse.data['data'] as List? ?? [];
+      // Check mounted before any further operations
+      if (!mounted) return;
 
-        if (brands.isEmpty) {
-          // First time user - go to onboarding
-          context.go('/onboarding/brand-info');
-        } else {
-          // Existing user - go to home
-          // WebSocket will be initialized by MainScaffold
-          await storage.saveCurrentBrandId(brands[0]['id']);
+      // Check if user has brands
+      final brandsResponse = await dio.get('/brands');
+
+      // Check mounted again after async call
+      if (!mounted) return;
+
+      // Handle both array and object response formats
+      List brands;
+      if (brandsResponse.data is List) {
+        brands = brandsResponse.data as List;
+      } else if (brandsResponse.data['data'] != null) {
+        brands = brandsResponse.data['data'] as List;
+      } else {
+        brands = [];
+      }
+
+      // Mark as navigating to prevent controller disposal issues
+      _isNavigating = true;
+
+      // Clear the controller before navigating to prevent callbacks
+      _otpController.clear();
+
+      if (brands.isEmpty) {
+        // First time user - go to onboarding
+        context.go('/onboarding/brand-info');
+      } else {
+        // Existing user - save brand and go to home
+        await storage.saveCurrentBrandId(brands[0]['id']);
+        if (mounted) {
           context.go('/home');
         }
       }
     } on DioException catch (e) {
-      // Log technical details
       print('ERROR - OTP Verification Failed: ${e.type}');
       print('Status: ${e.response?.statusCode}');
       print('Response: ${e.response?.data}');
 
-      if (mounted) {
+      if (mounted && !_isNavigating) {
         String message = 'Invalid code. Please try again.';
 
         if (e.response?.statusCode == 401) {
@@ -85,14 +109,16 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       }
     } catch (e) {
       print('UNEXPECTED ERROR: $e');
-      if (mounted) {
+      if (mounted && !_isNavigating) {
         AppSnackBar.showError(
           context,
           'Something went wrong. Please try again.',
         );
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && !_isNavigating) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

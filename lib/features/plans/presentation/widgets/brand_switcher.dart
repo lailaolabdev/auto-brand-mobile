@@ -36,29 +36,44 @@ class _BrandSwitcherState extends State<BrandSwitcher> {
 
       // Safe null check for response data
       if (response.data == null) {
-        print('ERROR - Loading brands: response.data is null');
-        setState(() => _brands = []);
+        print('BrandSwitcher: response.data is null');
+        if (mounted) setState(() => _brands = []);
         return;
       }
 
-      // Get brands data with null safety
-      final data = response.data['data'];
-      if (data == null) {
-        print('ERROR - Loading brands: data key is null');
-        setState(() => _brands = []);
-        return;
+      // Handle multiple response formats from API
+      List brandsData = [];
+
+      if (response.data is List) {
+        // Format 1: Direct array [{brand1}, {brand2}]
+        brandsData = response.data as List;
+      } else if (response.data is Map) {
+        final map = response.data as Map<String, dynamic>;
+        if (map['data'] is List) {
+          // Format 2: {"data": [{brand1}, {brand2}]}
+          brandsData = map['data'] as List;
+        } else if (map['brands'] is List) {
+          // Format 3: {"brands": [{brand1}, {brand2}]}
+          brandsData = map['brands'] as List;
+        } else {
+          // Format 4: Single brand as object - wrap in list
+          // Check if it has an 'id' field (looks like a brand)
+          if (map.containsKey('id') && map.containsKey('name')) {
+            brandsData = [map];
+          }
+        }
       }
 
-      // Convert to list of maps
-      final brandsData = data as List;
-      setState(() {
-        _brands = brandsData
-            .map((item) => Map<String, dynamic>.from(item as Map))
-            .toList();
-      });
+      if (mounted) {
+        setState(() {
+          _brands = brandsData
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .toList();
+        });
+        print('BrandSwitcher: Loaded ${_brands.length} brands');
+      }
     } catch (e) {
       print('ERROR - Loading brands: $e');
-      // Set empty list on error
       if (mounted) {
         setState(() => _brands = []);
       }
