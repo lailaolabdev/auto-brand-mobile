@@ -46,14 +46,13 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	
-	<!-- Facebook SDK Configuration -->
-	<!-- Replace YOUR_FACEBOOK_APP_ID with your actual Facebook App ID -->
+	<!-- Facebook SDK Configuration - TEST APP (lailaolink-autobrand-mk) -->
 	<key>FacebookAppID</key>
-	<string>694959341044795</string>
+	<string>1367742898343617</string>
 	<key>FacebookClientToken</key>
-	<string>eed01246e0cb995a03996e8678012931</string>
+	<string>YOUR_CLIENT_TOKEN_HERE</string>
 	<key>FacebookDisplayName</key>
-	<string>Auto Brand</string>
+	<string>lailaolink-autobrand-mk</string>
 	
 	<!-- URL Schemes for Facebook Login -->
 	<key>CFBundleURLTypes</key>
@@ -61,7 +60,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>fb694959341044795</string>
+				<string>fb1367742898343617</string>
 				<string>autobrand</string>
 			</array>
 		</dict>

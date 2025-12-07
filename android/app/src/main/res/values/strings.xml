@@ -2,11 +2,8 @@
 <resources>
     <string name="app_name">Auto Brand</string>
     
-    <!-- Facebook SDK Configuration -->
-    <!-- Replace these with your actual Facebook App credentials -->
-    <!-- Get them from: https://developers.facebook.com/apps -->
-    <string name="facebook_app_id">694959341044795</string>
-    <string name="facebook_client_token">eed01246e0cb995a03996e8678012931</string>
-    <string name="fb_login_protocol_scheme">fb694959341044795</string>
+    <!-- Facebook SDK Configuration - TEST APP (lailaolink-autobrand-mk) -->
+    <string name="facebook_app_id">1367742898343617</string>
+    <string name="facebook_client_token">YOUR_CLIENT_TOKEN_HERE</string>
+    <string name="fb_login_protocol_scheme">fb1367742898343617</string>
 </resources>
-
