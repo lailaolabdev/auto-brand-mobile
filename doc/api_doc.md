@@ -1,10 +1,12 @@
 # Digital Artisan API Documentation
 
-**Version:** 2.0.0  
+**Version:** 2.17.0  
 **Base URL:** `http://localhost:8080/api/v1` (Development)  
 **Production URL:** `https://your-domain.com/api/v1`
 
 **🎯 REST API Standard:** This API follows industry-standard REST patterns used by Stripe, GitHub, and Shopify.
+
+> 🚀 **v2.17.0 Highlights:** Production-Ready Redis-Backed WebSocket! Horizontal scaling with Redis Pub/Sub, session persistence, cross-server broadcasting, automatic stale session cleanup. Industry-standard architecture inspired by Slack, Discord, and Socket.IO.
 
 ---
 
@@ -13,19 +15,21 @@
 1. [Authentication](#authentication)
 2. [User](#user)
 3. [Brands](#brands)
-4. [Brand Logo](#brand-logo) ⭐ **SIMPLIFIED**
-5. [Products](#products)
+4. [Brand Logo](#brand-logo)
+5. [Products](#products) ⭐ **Auto-Order Support**
 6. [Posts](#posts)
 7. [Content Plans (AI Marketing Consultant)](#content-plans)
-8. [Social Connections](#social-connections)
+8. [Social Connections](#social-connections) ⭐ **MULTI-PAGE SUPPORT**
 9. [AI Chatbot & Webhooks](#ai-chatbot--webhooks)
-10. [Conversations](#conversations) ⭐ **NEW**
-11. [Orders (E-Commerce)](#orders-e-commerce)
+10. [Conversations](#conversations)
+11. [Orders (E-Commerce)](#orders-e-commerce) ⭐ **Auto-Order from Chat**
 12. [Payments](#payments)
 13. [Analytics Dashboard](#analytics-dashboard)
-14. [Notifications (Push)](#notifications-push)
-15. [Error Codes](#error-codes)
-16. [Rate Limiting](#rate-limiting)
+14. [Notifications (Push)](#notifications-push) ⭐ **Granular Settings**
+15. [WebSocket (Real-time)](#websocket-real-time) 🚀 **Redis-Backed, Horizontally Scalable**
+16. [Read/Unread Management](#readunread-management) 🆕
+17. [Error Codes](#error-codes)
+18. [Rate Limiting](#rate-limiting)
 
 ---
 
@@ -820,6 +824,7 @@ Manage your brand's product catalog. All fields are **OPTIONAL** - add as much o
 - Quickly add products with just images
 - Create detailed product listings with prices
 - Let AI generate product-specific content
+- **🆕 Enable auto-order from chat using product codes**
 
 **Key Features:**
 - ✅ All fields optional (name, price, description, images)
@@ -827,6 +832,9 @@ Manage your brand's product catalog. All fields are **OPTIONAL** - add as much o
 - ✅ AI automatically uses products in content generation
 - ✅ Support for multiple currencies
 - ✅ Product categories and tags
+- ✅ **🆕 Product codes (SKU) for auto-order system**
+- ✅ **🆕 Stock/inventory management**
+- ✅ **🆕 Low stock alerts**
 
 ---
 
@@ -872,14 +880,22 @@ Content-Type: application/json
 - `name` (string) - Product name (OPTIONAL)
 - `description` (string) - Product details (OPTIONAL)
 - `price` (number) - Product price (OPTIONAL)
-- `currency` (string) - Currency code: USD, LAK, THB, etc. (default: USD)
+- `currency` (string) - Currency code: USD, LAK, THB, etc. (default: LAK)
 - `image_url` (string) - Main product image URL (OPTIONAL)
 - `images` (array) - Additional product images (OPTIONAL)
 - `category` (string) - Product category (OPTIONAL)
-- `sku` (string) - Stock keeping unit (OPTIONAL)
-- `status` (string) - "active", "inactive", "draft" (default: active)
+- `sku` (string) - 🆕 **Product code for auto-order** (e.g., "AA01", "SKU-123")
+- `product_code` (string) - 🆕 Alias for SKU
+- `barcode` (string) - EAN/UPC barcode (OPTIONAL)
+- `status` (string) - "active", "inactive", "draft", "out_of_stock" (default: active)
 - `tags` (array) - Tags for filtering (OPTIONAL)
 - `metadata` (object) - Custom data (OPTIONAL)
+
+**🆕 Inventory Fields:**
+- `stock_quantity` (int) - Current stock quantity (default: 0 = unlimited)
+- `track_inventory` (bool) - Enable stock tracking (default: false)
+- `low_stock_alert` (int) - Alert when stock below this (default: 5)
+- `allow_backorder` (bool) - Allow orders when out of stock (default: false)
 
 **Minimal Example (just an image):**
 ```json
@@ -1166,6 +1182,126 @@ if (response.status === 204) {
 - Product is permanently deleted
 - AI will no longer reference this product in content generation
 - Does not affect existing posts that mention the product
+
+---
+
+### Get Product by Code 🆕
+
+Find a product by its SKU or product_code. **Used by the auto-order system.**
+
+**Endpoint:** `GET /brands/:id/products/by-code/:code`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+- `:code` - Product SKU or product_code (case insensitive)
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "id": "product-uuid",
+  "brand_id": "brand-uuid",
+  "name": "Caramel Latte",
+  "sku": "AA01",
+  "product_code": "AA01",
+  "price": 15000,
+  "currency": "LAK",
+  "stock_quantity": 50,
+  "track_inventory": true,
+  "...": "other fields"
+}
+```
+
+**Error:** `404 Not Found`
+```json
+{
+  "error": "Product not found with code: XYZ99"
+}
+```
+
+---
+
+### Search Products 🆕
+
+Search products by name, SKU, or product_code.
+
+**Endpoint:** `GET /brands/:id/products/search?q=search_term`
+
+**Parameters:**
+- `:id` - Brand UUID or "current"
+- `q` (required) - Search query
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "id": "product-uuid",
+      "name": "Caramel Latte",
+      "sku": "AA01",
+      "price": 15000,
+      "...": "other fields"
+    }
+  ],
+  "count": 1,
+  "query": "AA01"
+}
+```
+
+---
+
+### Update Stock 🆕
+
+Update product stock quantity.
+
+**Endpoint:** `PATCH /products/:product_id/stock`
+
+**Parameters:**
+- `:product_id` - Product UUID
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "quantity": 10,
+  "operation": "add"
+}
+```
+
+**Operations:**
+- `"set"` - Set stock to exact quantity
+- `"add"` - Add to current stock
+- `"subtract"` - Subtract from current stock
+
+**Response:** `200 OK`
+```json
+{
+  "id": "product-uuid",
+  "name": "Caramel Latte",
+  "stock_quantity": 60,
+  "status": "active",
+  "...": "other fields"
+}
+```
+
+**Notes:**
+- Stock cannot go below 0 (will be set to 0)
+- If stock reaches 0 and `track_inventory=true` and `allow_backorder=false`, status changes to `"out_of_stock"`
+- If stock is restored, status changes back to `"active"`
 
 **Errors:**
 - `400` - Invalid product ID
@@ -2949,6 +3085,341 @@ FB.login(function(response) {
 
 ---
 
+### ⭐ NEW: Multi-Page Connection (v2.14.0)
+
+Support for connecting **multiple Facebook Pages** and their **linked Instagram accounts**. Each page has individual settings for AI Chatbot and Auto Posting.
+
+---
+
+### 1. Get Available Pages
+
+After Facebook SDK login, get list of pages the user can manage.
+
+**Endpoint:** `POST /brands/:id/social/facebook/available-pages`
+
+**Request:**
+```json
+{
+  "access_token": "EAAGm0PX4ZCpsBO..."
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "page_id": "667910949745335",
+      "name": "GlowAuar",
+      "category": "Beauty, cosmetic & personal care",
+      "picture_url": "https://graph.facebook.com/667910949745335/picture",
+      "followers_count": 1500,
+      "is_connected": false,
+      "instagram_account": {
+        "instagram_id": "17841400123456789",
+        "username": "glowauar_official",
+        "profile_picture_url": "https://...",
+        "followers_count": 2300,
+        "is_connected": false
+      }
+    },
+    {
+      "page_id": "681834581682016",
+      "name": "GlowAura AURA SSP",
+      "category": "Health/beauty",
+      "picture_url": "https://...",
+      "followers_count": 3200,
+      "is_connected": true,
+      "instagram_account": null
+    }
+  ],
+  "user_name": "Muaku Kaojerpao",
+  "user_id": "10228574839201234"
+}
+```
+
+---
+
+### 2. Connect Selected Pages
+
+Connect one or more Facebook Pages and their linked Instagram accounts.
+
+**Endpoint:** `POST /brands/:id/social/connect-pages`
+
+**Request:**
+```json
+{
+  "access_token": "EAAGm0PX4ZCpsBO...",
+  "pages": [
+    {
+      "page_id": "667910949745335",
+      "connect_instagram": true
+    },
+    {
+      "page_id": "705965905928059",
+      "connect_instagram": true
+    }
+  ]
+}
+```
+
+**Response:** `201 Created`
+```json
+{
+  "data": [
+    {
+      "connection_id": "conn-fb-uuid-1",
+      "platform": "facebook",
+      "page_id": "667910949745335",
+      "page_name": "GlowAuar",
+      "picture_url": "https://...",
+      "status": "connected",
+      "ai_enabled": true,
+      "auto_post_enabled": true,
+      "connected_at": "2025-12-06T10:30:00Z"
+    },
+    {
+      "connection_id": "conn-ig-uuid-1",
+      "platform": "instagram",
+      "page_id": "17841400123456789",
+      "page_name": "glowauar_official",
+      "linked_facebook_page_id": "667910949745335",
+      "status": "connected",
+      "ai_enabled": true,
+      "auto_post_enabled": true,
+      "connected_at": "2025-12-06T10:30:00Z"
+    }
+  ],
+  "summary": {
+    "facebook_pages_connected": 2,
+    "instagram_accounts_connected": 2
+  }
+}
+```
+
+---
+
+### 3. List Connected Pages
+
+Get all connected social media pages for the current brand.
+
+**Endpoint:** `GET /brands/:id/social/pages`
+
+**Query Parameters:**
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `platform` | string | `all` | Filter: `facebook`, `instagram`, or `all` |
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "connection_id": "conn-fb-uuid-1",
+      "platform": "facebook",
+      "page_id": "667910949745335",
+      "page_name": "GlowAuar",
+      "picture_url": "https://...",
+      "category": "Beauty, cosmetic & personal care",
+      "followers_count": 1500,
+      "status": "connected",
+      "ai_enabled": true,
+      "auto_post_enabled": true,
+      "connected_at": "2025-12-06T10:30:00Z",
+      "last_activity_at": "2025-12-06T15:45:00Z"
+    },
+    {
+      "connection_id": "conn-fb-uuid-2",
+      "platform": "facebook",
+      "page_id": "705965905928059",
+      "page_name": "GlowAura Extra Skin",
+      "status": "token_expired",
+      "token_expires_at": "2025-12-05T08:00:00Z"
+    }
+  ],
+  "summary": {
+    "total_connections": 3,
+    "facebook_pages": 2,
+    "instagram_accounts": 1,
+    "needs_reconnection": 1
+  }
+}
+```
+
+**Connection Status Values:**
+| Status | Description |
+|--------|-------------|
+| `connected` | Active and working |
+| `token_expired` | Token expired, needs re-authentication |
+| `error` | Connection error |
+
+---
+
+### 4. Get Single Page Details
+
+**Endpoint:** `GET /brands/:id/social/pages/:connection_id`
+
+**Response:** `200 OK`
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "platform": "facebook",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "picture_url": "https://...",
+  "category": "Beauty, cosmetic & personal care",
+  "followers_count": 1500,
+  "status": "connected",
+  "ai_enabled": true,
+  "auto_post_enabled": true,
+  "connected_at": "2025-12-06T10:30:00Z",
+  "token_expires_at": "2026-03-06T10:30:00Z"
+}
+```
+
+---
+
+### 5. Update Page Settings
+
+**Endpoint:** `PATCH /brands/:id/social/pages/:connection_id`
+
+**Request:**
+```json
+{
+  "ai_enabled": false,
+  "auto_post_enabled": true
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "platform": "facebook",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "ai_enabled": false,
+  "auto_post_enabled": true,
+  "updated_at": "2025-12-06T16:00:00Z"
+}
+```
+
+---
+
+### 6. Disconnect Page
+
+**Endpoint:** `DELETE /brands/:id/social/pages/:connection_id`
+
+**Optional Request Body:**
+```json
+{
+  "disconnect_linked_instagram": true
+}
+```
+
+**Response:** `204 No Content`
+
+---
+
+### 7. Reconnect Page (Refresh Token)
+
+**Endpoint:** `POST /brands/:id/social/pages/:connection_id/reconnect`
+
+**Request:**
+```json
+{
+  "access_token": "EAAGm0PX4ZCpsBO..."
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "platform": "facebook",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "status": "connected",
+  "token_expires_at": "2026-03-06T10:30:00Z",
+  "reconnected_at": "2025-12-06T16:30:00Z"
+}
+```
+
+---
+
+### 8. Bulk Update Page Settings
+
+**Endpoint:** `PATCH /brands/:id/social/pages/bulk-update`
+
+**Request:**
+```json
+{
+  "connection_ids": ["conn-fb-uuid-1", "conn-ig-uuid-1", "conn-fb-uuid-2"],
+  "settings": {
+    "ai_enabled": true,
+    "auto_post_enabled": false
+  }
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "updated_count": 3,
+  "data": [
+    { "connection_id": "conn-fb-uuid-1", "ai_enabled": true, "auto_post_enabled": false },
+    { "connection_id": "conn-ig-uuid-1", "ai_enabled": true, "auto_post_enabled": false },
+    { "connection_id": "conn-fb-uuid-2", "ai_enabled": true, "auto_post_enabled": false }
+  ]
+}
+```
+
+---
+
+### Flutter Example: Complete Flow
+
+```dart
+// 1. User logs in with Facebook SDK
+final LoginResult result = await FacebookAuth.instance.login(
+  permissions: [
+    'pages_show_list',
+    'pages_messaging',
+    'pages_manage_posts',
+    'pages_read_engagement',
+    'instagram_basic',
+    'instagram_manage_messages',
+  ],
+);
+
+if (result.status == LoginStatus.success) {
+  final accessToken = result.accessToken!.token;
+  
+  // 2. Get available pages
+  final pagesResponse = await api.post('/brands/current/social/facebook/available-pages', {
+    'access_token': accessToken,
+  });
+  
+  final pages = pagesResponse.data['data'];
+  
+  // 3. Show page selection UI
+  final selectedPages = await showPageSelectionDialog(pages);
+  
+  // 4. Connect selected pages
+  final connectResponse = await api.post('/brands/current/social/connect-pages', {
+    'access_token': accessToken,
+    'pages': selectedPages.map((p) => {
+      'page_id': p['page_id'],
+      'connect_instagram': true,
+    }).toList(),
+  });
+  
+  // 5. Done! Show success
+  print('Connected ${connectResponse.data['summary']['facebook_pages_connected']} pages');
+}
+```
+
+---
+
 ### Fallback: Get OAuth Connect URL
 
 Alternative method using OAuth redirect (for web or when SDK is unavailable).
@@ -3251,6 +3722,232 @@ void _handleDeepLink(Uri uri) {
 - `401` - Unauthorized
 - `404` - Connection not found
 - `500` - Failed to disconnect
+
+---
+
+### 📱 Frontend Implementation Notes
+
+#### Complete User Flow
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Connect Accounts Screen                   │
+│                                                             │
+│  [Facebook - Not Connected] ──────► Click "Connect"         │
+│                                           │                 │
+└───────────────────────────────────────────┼─────────────────┘
+                                            │
+                                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│                    Facebook SDK Login                        │
+│                                                             │
+│  • Request permissions:                                     │
+│    - pages_show_list                                        │
+│    - pages_messaging                                        │
+│    - pages_manage_posts                                     │
+│    - instagram_basic                                        │
+│    - instagram_manage_messages                              │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+                                            │
+                                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│              POST /social/facebook/available-pages          │
+│                                                             │
+│  Send: { access_token: "..." }                              │
+│  Receive: List of pages with Instagram accounts             │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+                                            │
+                                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   Page Selection Screen                      │
+│                                                             │
+│  ☑️ GlowAuar                    ☑️ Include Instagram        │
+│     Beauty, cosmetic               @glowauar_official       │
+│                                                             │
+│  ☑️ GlowAura Extra Skin         ☑️ Include Instagram        │
+│     Beauty, cosmetic               @glowaura_extraskin      │
+│                                                             │
+│  ☐ Restaurant 2020              ☐ No Instagram linked       │
+│     Restaurant                                              │
+│                                                             │
+│              [Connect 2 Pages + 2 Instagram]                │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+                                            │
+                                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│                POST /social/connect-pages                    │
+│                                                             │
+│  Send: {                                                    │
+│    access_token: "...",                                     │
+│    pages: [                                                 │
+│      { page_id: "667910949745335", connect_instagram: true },│
+│      { page_id: "705965905928059", connect_instagram: true } │
+│    ]                                                        │
+│  }                                                          │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+                                            │
+                                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│                      Success Screen                          │
+│                                                             │
+│  ✅ Connected Successfully!                                 │
+│                                                             │
+│  • 2 Facebook Pages connected                               │
+│  • 2 Instagram accounts connected                           │
+│                                                             │
+│  AI Chatbot is now active on all pages!                     │
+│                                                             │
+│              [Manage Pages]    [Done]                       │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 🔐 Facebook Permissions Required
+
+Update Facebook SDK permissions request for full functionality:
+
+```dart
+final result = await FacebookAuth.instance.login(
+  permissions: [
+    // Core permissions
+    'pages_show_list',           // List user's pages
+    'pages_messaging',           // Messenger conversations
+    'pages_manage_posts',        // Create/manage posts
+    'pages_read_engagement',     // Read comments, reactions
+    'pages_manage_engagement',   // Reply to comments
+    
+    // Instagram permissions
+    'instagram_basic',           // Basic Instagram info
+    'instagram_manage_messages', // Instagram DMs
+    'instagram_content_publish', // Post to Instagram
+    'instagram_manage_comments', // Reply to IG comments
+  ],
+);
+```
+
+---
+
+### 📊 Database Schema: social_connections
+
+```sql
+CREATE TABLE social_connections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  brand_id UUID NOT NULL REFERENCES brands(id),
+  platform VARCHAR(20) NOT NULL, -- 'facebook', 'instagram', 'tiktok'
+  provider_account_id VARCHAR(100) NOT NULL, -- Page ID or User ID
+  account_name VARCHAR(255) NOT NULL,
+  picture_url TEXT,
+  category VARCHAR(100),
+  
+  -- For Instagram linked to Facebook
+  linked_facebook_connection_id UUID REFERENCES social_connections(id),
+  
+  -- Token management
+  encrypted_token BYTEA NOT NULL, -- AES-256-GCM encrypted
+  token_expiry TIMESTAMP,
+  
+  -- Settings (default ON)
+  ai_enabled BOOLEAN DEFAULT true,
+  auto_post_enabled BOOLEAN DEFAULT true,
+  
+  -- Status
+  status VARCHAR(20) DEFAULT 'connected', -- connected, token_expired, error
+  webhook_subscription_id VARCHAR(100),
+  
+  -- Metrics
+  followers_count INTEGER DEFAULT 0,
+  
+  -- Timestamps
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
+  last_activity_at TIMESTAMP,
+  
+  -- Constraints
+  UNIQUE(brand_id, platform, provider_account_id)
+);
+
+-- Indexes for fast lookups
+CREATE INDEX idx_social_connections_brand ON social_connections(brand_id);
+CREATE INDEX idx_social_connections_platform ON social_connections(platform);
+CREATE INDEX idx_social_connections_status ON social_connections(status);
+CREATE INDEX idx_social_connections_linked_fb ON social_connections(linked_facebook_connection_id) 
+  WHERE linked_facebook_connection_id IS NOT NULL;
+```
+
+---
+
+### 🔄 Webhook Routing
+
+When a webhook is received, the backend routes messages based on `page_id`:
+
+```json
+// Facebook Webhook Payload
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "667910949745335",  // page_id - use this to find brand
+      "messaging": [
+        {
+          "sender": { "id": "user_id" },
+          "message": { "text": "Hello!" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Webhook Subscriptions per Page:**
+- `messages` - Messenger conversations
+- `feed` - Comments on posts
+- `mention` - Page mentions
+
+**Instagram Webhooks (if connected):**
+- `messages` - Instagram DMs
+- `comments` - Post comments
+- `mentions` - Story/post mentions
+
+---
+
+### 📋 API Endpoints Summary
+
+| Priority | Endpoint | Description |
+|----------|----------|-------------|
+| 🔴 High | `POST /social/facebook/available-pages` | Get available pages after SDK login |
+| 🔴 High | `POST /social/connect-pages` | Connect selected pages |
+| 🔴 High | `GET /social/pages` | List connected pages |
+| 🟡 Medium | `GET /social/pages/:id` | Get single page details |
+| 🟡 Medium | `PATCH /social/pages/:id` | Update AI/auto-post settings |
+| 🟡 Medium | `DELETE /social/pages/:id` | Disconnect page |
+| 🟡 Medium | `POST /social/pages/:id/reconnect` | Refresh expired token |
+| 🟢 Low | `PATCH /social/pages/bulk-update` | Bulk update settings |
+
+---
+
+### ⚠️ Important Implementation Notes
+
+1. **Token Storage**: All OAuth tokens are encrypted with AES-256-GCM before storage
+
+2. **Token Lifecycle**: 
+   - Facebook Page tokens (from long-lived user tokens) are permanent
+   - TikTok tokens expire in 24 hours but have 365-day refresh tokens
+
+3. **Multi-tenant Protection**: A page can only be connected to ONE brand at a time
+
+4. **Error Handling**: Handle cases where:
+   - User revokes page access
+   - Page is deleted
+   - Token expires
+   - Rate limits are hit
+
+5. **Rate Limiting**: Facebook API has rate limits - implement proper queuing for high-volume operations
 
 ---
 
@@ -5957,6 +6654,837 @@ The system automatically sends notifications for these events:
 | Content plan complete | `content` | User who created |
 | New conversation | `chat` | Brand owner |
 | Customer message | `chat` | Brand owner |
+| **New: Chat Message** 🆕 | `chat_message` | Brand owner (social platforms) |
+| **New: Comment** 🆕 | `comment` | Brand owner (post comments) |
+| **New: Auto-Order Created** 🆕 | `auto_order` | Brand owner |
+
+---
+
+## WebSocket (Real-time)
+
+Connect to receive real-time updates for your brands: new messages, comments, and orders.
+
+### 🏗️ Production Architecture (Redis-backed)
+
+The WebSocket system is designed for **horizontal scaling** using Redis as the central coordination layer.
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    PRODUCTION ARCHITECTURE                               │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                         │
+│                         ┌─────────────────┐                             │
+│                         │     Redis       │                             │
+│                         │  ┌───────────┐  │                             │
+│                         │  │ Sessions  │  │  ← Client → Server mapping  │
+│                         │  │ Pub/Sub   │  │  ← Cross-server messaging   │
+│                         │  │ Streams   │  │  ← Message queue            │
+│                         │  └───────────┘  │                             │
+│                         └────────┬────────┘                             │
+│                                  │                                      │
+│          ┌───────────────────────┼───────────────────────┐              │
+│          │                       │                       │              │
+│          ▼                       ▼                       ▼              │
+│   ┌─────────────┐         ┌─────────────┐         ┌─────────────┐      │
+│   │  Server A   │         │  Server B   │         │  Server C   │      │
+│   │  WS Clients │         │  WS Clients │         │  WS Clients │      │
+│   │  1,2,4      │         │  3,5,6      │         │  7,8,9      │      │
+│   └─────────────┘         └─────────────┘         └─────────────┘      │
+│                                                                         │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+#### Key Features
+
+| Feature | Description |
+|---------|-------------|
+| **Cross-Server Broadcasting** | Messages sent to any server reach all connected clients |
+| **Session Persistence** | Client sessions survive server restarts via Redis |
+| **Auto Cleanup** | Stale sessions from crashed servers are automatically cleaned |
+| **Server Heartbeat** | Each server registers with Redis and sends heartbeats |
+| **Horizontal Scaling** | Add more server instances without code changes |
+| **High Availability** | No single point of failure (when using Redis Cluster) |
+
+#### Redis Key Patterns
+
+| Key | Purpose |
+|-----|---------|
+| `ws:server:{serverID}` | Server heartbeat registration |
+| `ws:client:{clientID}` | Client session data (JSON) |
+| `ws:user:{userID}:clients` | Set of client IDs for a user |
+| `ws:brand:{brandID}:clients` | Set of client IDs subscribed to a brand |
+| `ws:pubsub:all` | Global broadcast channel |
+
+#### Admin Stats Endpoint
+
+```
+GET /api/v1/admin/websocket/stats
+Authorization: Bearer <token>
+```
+
+**Response:**
+```json
+{
+  "server_id": "hostname-a1b2c3d4",
+  "local_clients": 150,
+  "total_clients": 500,
+  "active_servers": 3,
+  "servers": ["server-a", "server-b", "server-c"],
+  "redis_enabled": true
+}
+```
+
+### Connection
+
+**Endpoint:** `ws://localhost:8080/ws?token=YOUR_JWT_TOKEN`
+
+| Environment | URL |
+|-------------|-----|
+| Development | `ws://localhost:8080/ws?token=<JWT>` |
+| Production (HTTP) | `ws://your-domain.com/ws?token=<JWT>` |
+| Production (HTTPS) | `wss://your-domain.com/ws?token=<JWT>` |
+
+⚠️ **Important:** 
+- The `token` query parameter is **REQUIRED**
+- Use `ws://` for HTTP servers, `wss://` for HTTPS servers
+- Token must be a valid JWT access token (not refresh token)
+- Token is the same one used in `Authorization: Bearer <token>` for REST APIs
+
+### Connection Response
+
+**Success:**
+```json
+{
+  "type": "connected",
+  "message": "WebSocket connected successfully",
+  "user_id": "user-uuid",
+  "brands": 3
+}
+```
+
+**Error (No Token):**
+```json
+{
+  "type": "error",
+  "code": "NO_TOKEN",
+  "message": "Authorization token required",
+  "hint": "Pass JWT access token as query parameter: ws://host/ws?token=YOUR_TOKEN"
+}
+```
+
+**Error (Token Expired):**
+```json
+{
+  "type": "error",
+  "code": "TOKEN_EXPIRED",
+  "message": "Invalid or expired token",
+  "hint": "Token has expired. Get a new token from /auth/refresh-token"
+}
+```
+
+**Error (Invalid Signature):**
+```json
+{
+  "type": "error",
+  "code": "INVALID_SIGNATURE",
+  "message": "Invalid or expired token",
+  "hint": "Token signature is invalid. Ensure using correct JWT secret"
+}
+```
+
+**Error (Malformed Token):**
+```json
+{
+  "type": "error",
+  "code": "MALFORMED_TOKEN",
+  "message": "Invalid or expired token",
+  "hint": "Token format is invalid. Ensure passing a valid JWT"
+}
+```
+
+### Error Codes Reference
+
+| Code | Meaning | Solution |
+|------|---------|----------|
+| `NO_TOKEN` | No token in URL | Add `?token=YOUR_JWT` to WebSocket URL |
+| `TOKEN_EXPIRED` | JWT has expired | Call `/auth/refresh-token` to get new tokens |
+| `INVALID_SIGNATURE` | Wrong JWT secret | Ensure backend JWT_SECRET matches token |
+| `MALFORMED_TOKEN` | Invalid JWT format | Check token is a valid JWT string |
+| `INVALID_TOKEN` | Token validation failed | Get fresh token from auth flow |
+| `INVALID_USER` | User ID missing in token | Re-authenticate user |
+
+### Flutter/Dart Example
+
+```dart
+import 'dart:convert';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+class ChatWebSocketService {
+  WebSocketChannel? _channel;
+  String? _accessToken;
+  
+  // Connect to WebSocket
+  Future<void> connect(String accessToken) async {
+    _accessToken = accessToken;
+    
+    // Build URL with token as query parameter
+    final uri = Uri.parse(
+      'ws://localhost:8080/ws?token=$accessToken'  // or wss:// for production
+    );
+    
+    try {
+      _channel = WebSocketChannel.connect(uri);
+      
+      // Listen to messages
+      _channel!.stream.listen(
+        (data) {
+          final message = jsonDecode(data);
+          print('Received: $message');
+          _handleMessage(message);
+        },
+        onError: (error) {
+          print('WebSocket error: $error');
+        },
+        onDone: () {
+          print('WebSocket closed');
+          _reconnect();  // Auto-reconnect
+        },
+      );
+    } catch (e) {
+      print('Failed to connect: $e');
+    }
+  }
+  
+  void _handleMessage(Map<String, dynamic> message) {
+    switch (message['type']) {
+      case 'connected':
+        print('✅ Connected! Brands: ${message['brands']}');
+        break;
+      case 'new_message':
+        // Handle new customer message
+        final data = message['data'];
+        print('New message from ${data['customer_name']}: ${data['message']}');
+        break;
+      case 'new_order':
+        // Handle new order
+        break;
+      case 'error':
+        print('❌ Error: ${message['message']}');
+        break;
+    }
+  }
+  
+  // Send message to server
+  void send(Map<String, dynamic> data) {
+    if (_channel != null) {
+      _channel!.sink.add(jsonEncode(data));
+    }
+  }
+  
+  // Mark messages as read
+  void markAsRead(String conversationId, [List<String>? messageIds]) {
+    send({
+      'type': 'mark_read',
+      'conversation_id': conversationId,
+      if (messageIds != null) 'message_ids': messageIds,
+    });
+  }
+  
+  // Send typing indicator
+  void sendTyping(String conversationId, bool isTyping) {
+    send({
+      'type': isTyping ? 'typing_start' : 'typing_stop',
+      'conversation_id': conversationId,
+    });
+  }
+  
+  // Ping to keep connection alive
+  void ping() {
+    send({
+      'type': 'ping',
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+  }
+  
+  void _reconnect() {
+    Future.delayed(Duration(seconds: 3), () {
+      if (_accessToken != null) {
+        connect(_accessToken!);
+      }
+    });
+  }
+  
+  void disconnect() {
+    _channel?.sink.close();
+  }
+}
+```
+
+### JavaScript Example
+
+```javascript
+// JavaScript Example
+const accessToken = 'your-jwt-access-token';
+const ws = new WebSocket('ws://localhost:8080/ws?token=' + accessToken);
+
+ws.onopen = () => {
+  console.log('Connected to real-time updates');
+};
+
+ws.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  console.log('Received:', message);
+  
+  if (message.type === 'connected') {
+    console.log('✅ Connected! Brands:', message.brands);
+  }
+};
+
+ws.onerror = (error) => {
+  console.error('WebSocket error:', error);
+};
+
+ws.onclose = () => {
+  console.log('Disconnected');
+};
+
+// Send mark_read event
+ws.send(JSON.stringify({
+  type: 'mark_read',
+  conversation_id: 'conv-uuid-123'
+}));
+```
+
+### Troubleshooting
+
+| Error Code | Cause | Solution |
+|------------|-------|----------|
+| `NO_TOKEN` | Missing `?token=` parameter | Add `?token=YOUR_JWT` to URL |
+| `TOKEN_EXPIRED` | JWT access token expired | Call `/auth/refresh-token` first |
+| `INVALID_SIGNATURE` | Token signed with different secret | Check JWT_SECRET env var |
+| `MALFORMED_TOKEN` | Token is not valid JWT | Check token format, no extra spaces |
+| `INVALID_TOKEN` | Token validation failed | Get fresh token from auth flow |
+| Connection closes immediately | Server rejected connection | Check server logs for detailed error |
+| `ws://` connection fails | Server uses HTTPS | Change to `wss://` for secure connections |
+
+### Debug Checklist
+
+```dart
+// 1. First verify token works with REST API
+final testResponse = await http.get(
+  Uri.parse('$baseUrl/api/v1/me'),
+  headers: {'Authorization': 'Bearer $accessToken'},
+);
+print('Token test: ${testResponse.statusCode}');  // Should be 200
+
+// 2. Check token is not empty
+print('Token length: ${accessToken.length}');  // Should be ~200+ chars
+
+// 3. Check token format (should start with "eyJ")
+print('Token prefix: ${accessToken.substring(0, 10)}');
+
+// 4. Connect WebSocket with logging
+print('Connecting to: ws://localhost:8080/ws?token=${accessToken.substring(0, 20)}...');
+```
+
+### Server Log Examples
+
+When debugging, check your server logs for detailed error messages:
+
+```
+# ✅ Success
+🔵 [WEBSOCKET] Validating token: eyJhbGciOi...iIsInR5cCI (length: 245)
+✅ [WEBSOCKET] Token validated for user: 550e8400-e29b-41d4-a716-446655440000
+✅ [WEBSOCKET] Client registered: abc123 (user: 550e84..., brands: 2)
+
+# ❌ No token
+🔴 [WEBSOCKET] Connection rejected: no token provided in query parameter
+   💡 Frontend should connect with: ws://host/ws?token=<JWT_ACCESS_TOKEN>
+
+# ❌ Expired token
+🔴 [WEBSOCKET] Connection rejected: token EXPIRED
+   📝 Token preview: eyJhbGciOi...iIsInR5cCI
+   💡 Hint: Token has expired. Get a new token from /auth/refresh-token
+
+# ❌ Invalid signature
+🔴 [WEBSOCKET] Connection rejected: invalid SIGNATURE (wrong secret?)
+   📝 Token preview: eyJhbGciOi...iIsInR5cCI
+   💡 Hint: Token signature is invalid. Ensure using correct JWT secret
+```
+
+### Testing Connection
+
+```bash
+# Test with wscat (install: npm install -g wscat)
+wscat -c "ws://localhost:8080/ws?token=YOUR_JWT_TOKEN"
+
+# You should see:
+# Connected (press CTRL+C to quit)
+# < {"type":"connected","message":"WebSocket connected successfully",...}
+```
+
+### Message Types
+
+#### New Message (`new_message`)
+
+Received when a customer sends a message via Messenger/DM.
+
+```json
+{
+  "type": "new_message",
+  "timestamp": "2025-12-06T10:30:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "conversation_id": "uuid",
+    "customer_name": "John Doe",
+    "message": "AA01 2ອັນ",
+    "platform": "messenger"
+  }
+}
+```
+
+#### New Comment (`new_comment`)
+
+Received when a customer comments on a post.
+
+```json
+{
+  "type": "new_comment",
+  "timestamp": "2025-12-06T10:30:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "post_id": "uuid",
+    "customer_name": "Jane Doe",
+    "comment": "ราคาเท่าไหร่",
+    "platform": "facebook"
+  }
+}
+```
+
+#### New Order (`new_order`)
+
+Received when a new order is created (manual or auto).
+
+```json
+{
+  "type": "new_order",
+  "timestamp": "2025-12-06T10:30:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "order_id": "uuid",
+    "order_number": "ORD-20251206-a1b2c",
+    "total_amount": 150000,
+    "is_auto_order": true,
+    "customer_name": "John Doe"
+  }
+}
+```
+
+#### Order Update (`order_update`)
+
+Received when an order status changes.
+
+```json
+{
+  "type": "order_update",
+  "timestamp": "2025-12-06T10:35:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "order_id": "uuid",
+    "order_number": "ORD-20251206-a1b2c",
+    "status": "paid"
+  }
+}
+```
+
+#### AI Response (`ai_response`) 🆕
+
+Received when AI auto-replies to a customer.
+
+```json
+{
+  "type": "ai_response",
+  "timestamp": "2025-12-06T10:30:02Z",
+  "brand_id": "uuid",
+  "data": {
+    "conversation_id": "uuid",
+    "message_id": "uuid",
+    "content": "ສະບາຍດີ! ແມ່ນແລ້ວ, ສິນຄ້າ AA01 ລາຄາ ₭30,000. ຕ້ອງການສັ່ງບໍ?",
+    "ai_model": "gemini-2.5-flash",
+    "ai_latency_ms": 1250
+  }
+}
+```
+
+#### Typing Indicator (`typing`) 🆕
+
+Received when customer starts/stops typing.
+
+```json
+{
+  "type": "typing",
+  "timestamp": "2025-12-06T10:31:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "conversation_id": "uuid",
+    "customer_name": "John Doe",
+    "is_typing": true
+  }
+}
+```
+
+#### Message Read (`message_read`) 🆕
+
+Received when customer reads brand's messages.
+
+```json
+{
+  "type": "message_read",
+  "timestamp": "2025-12-06T10:32:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "conversation_id": "uuid",
+    "message_ids": ["msg-uuid-1", "msg-uuid-2"],
+    "read_by": "customer"
+  }
+}
+```
+
+#### Conversation Updated (`conversation_updated`) 🆕
+
+Received when conversation state changes.
+
+```json
+{
+  "type": "conversation_updated",
+  "timestamp": "2025-12-06T10:33:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "conversation_id": "uuid",
+    "changes": {
+      "state": "collecting_address",
+      "unread_count": 0
+    }
+  }
+}
+```
+
+#### Unread Count Update (`unread_count_update`) 🆕
+
+Received when total unread count changes.
+
+```json
+{
+  "type": "unread_count_update",
+  "timestamp": "2025-12-06T10:34:00Z",
+  "brand_id": "uuid",
+  "data": {
+    "total_unread": 15,
+    "conversations_with_unread": 5,
+    "by_platform": {
+      "facebook": 10,
+      "instagram": 5,
+      "tiktok": 0
+    }
+  }
+}
+```
+
+---
+
+### Client → Server Events (Bidirectional) 🆕
+
+The WebSocket now supports bidirectional communication. Clients can send events to the server.
+
+#### Mark Messages as Read (`mark_read`)
+
+Client sends when user opens a conversation.
+
+```json
+{
+  "type": "mark_read",
+  "conversation_id": "conv-uuid-123",
+  "message_ids": ["msg-uuid-1", "msg-uuid-2"]
+}
+```
+
+**Server Response:**
+```json
+{
+  "type": "mark_read_ack",
+  "conversation_id": "conv-uuid-123",
+  "marked_count": 2,
+  "success": true
+}
+```
+
+> **Note:** If `message_ids` is empty or omitted, all unread messages in the conversation will be marked as read.
+
+#### Typing Start (`typing_start`)
+
+Client sends when brand owner starts typing.
+
+```json
+{
+  "type": "typing_start",
+  "conversation_id": "conv-uuid-123"
+}
+```
+
+#### Typing Stop (`typing_stop`)
+
+Client sends when brand owner stops typing.
+
+```json
+{
+  "type": "typing_stop",
+  "conversation_id": "conv-uuid-123"
+}
+```
+
+#### Subscribe (`subscribe`)
+
+Subscribe to specific conversations for updates.
+
+```json
+{
+  "type": "subscribe",
+  "conversation_ids": ["conv-uuid-1", "conv-uuid-2"]
+}
+```
+
+**Server Response:**
+```json
+{
+  "type": "subscribe_ack",
+  "subscribed": ["conv-uuid-1", "conv-uuid-2"],
+  "success": true
+}
+```
+
+#### Ping (`ping`)
+
+Keep-alive ping message.
+
+```json
+{
+  "type": "ping",
+  "timestamp": "2025-12-06T10:35:00Z"
+}
+```
+
+**Server Response:**
+```json
+{
+  "type": "pong",
+  "timestamp": "2025-12-06T10:35:00Z",
+  "server_time": "2025-12-06T10:35:00Z"
+}
+```
+
+---
+
+### WebSocket Stats (Admin)
+
+**Endpoint:** `GET /admin/websocket/stats`  
+**Auth:** Required
+
+**Response:**
+```json
+{
+  "total_clients": 5,
+  "total_users": 3,
+  "total_brand_subs": 4,
+  "broadcast_queue": 0
+}
+```
+
+---
+
+## Read/Unread Management 🆕
+
+Manage message read status and unread counts for conversation badge display.
+
+### Mark Conversation as Read
+
+Mark all unread messages in a conversation as read.
+
+**Endpoint:** `POST /conversations/:id/read`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Request (Optional):**
+```json
+{
+  "message_ids": ["msg-uuid-1", "msg-uuid-2"]
+}
+```
+
+> If `message_ids` is omitted, all unread customer messages will be marked as read.
+
+**Response:** `200 OK`
+```json
+{
+  "conversation_id": "conv-uuid-123",
+  "messages_marked": 5,
+  "read_at": "2025-12-06T10:30:00Z"
+}
+```
+
+---
+
+### Mark Specific Messages as Read
+
+Mark specific messages as read.
+
+**Endpoint:** `POST /conversations/:id/messages/read`
+
+**Request:**
+```json
+{
+  "message_ids": ["msg-uuid-1", "msg-uuid-2"]
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "conversation_id": "conv-uuid-123",
+  "messages_marked": 2,
+  "read_at": "2025-12-06T10:30:00Z"
+}
+```
+
+---
+
+### Get Unread Summary
+
+Get total unread counts for badge display.
+
+**Endpoint:** `GET /conversations/unread-summary`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "total_unread": 15,
+  "conversations_with_unread": 5,
+  "by_platform": {
+    "facebook": 10,
+    "instagram": 5,
+    "tiktok": 0
+  },
+  "by_state": {
+    "new": 8,
+    "collecting_address": 5,
+    "order_created": 2
+  },
+  "oldest_unread_at": "2025-12-06T08:00:00Z"
+}
+```
+
+---
+
+### Send Typing Indicator
+
+Send typing indicator to customer on the platform.
+
+**Endpoint:** `POST /conversations/:id/typing`
+
+**Request:**
+```json
+{
+  "is_typing": true
+}
+```
+
+**Response:** `200 OK`
+```json
+{
+  "success": true,
+  "platform": "facebook",
+  "is_typing": true,
+  "sent_at": "2025-12-06T10:30:00Z"
+}
+```
+
+---
+
+### Send Read Receipt
+
+Send read receipt to customer (shows "Seen ✓✓" on their Messenger).
+
+**Endpoint:** `POST /conversations/:id/send-read-receipt`
+
+**Headers:**
+```
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**Response:** `200 OK`
+```json
+{
+  "success": true,
+  "platform": "facebook",
+  "sent_at": "2025-12-06T10:30:00Z"
+}
+```
+
+---
+
+## Auto-Order System 🆕
+
+The auto-order system automatically detects product codes in customer messages and creates orders.
+
+### How It Works
+
+1. **Customer types:** `AA01 2ອັນ` (Product code AA01, 2 pieces)
+2. **System detects:** Product code "AA01", quantity 2
+3. **System looks up:** Product with SKU/ProductCode "AA01"
+4. **System asks:** "ກະລຸນາຢືນຢັນອໍເດີ: AA01 x2 = ₭30,000. ພິມ 'ຖືກ' ເພື່ອຢືນຢັນ"
+5. **Customer confirms:** "ຖືກ"
+6. **System asks:** Address, then phone, then payment method
+7. **Order created:** Automatically with stock reduced
+
+### Supported Product Code Formats
+
+| Format | Example | Notes |
+|--------|---------|-------|
+| Letters + Numbers | `AA01`, `B02`, `SKU123` | Most common |
+| Numbers + Letters | `123ABC`, `001A` | Also supported |
+| With separator | `SKU-001`, `PROD_123` | Dashes and underscores |
+
+### Supported Quantity Formats
+
+| Language | Example | Parsed As |
+|----------|---------|-----------|
+| Lao | `AA01 2ອັນ`, `AA01 3 ອັນ` | Quantity: 2, 3 |
+| Thai | `AA01 2ชิ้น`, `AA01 3 อัน` | Quantity: 2, 3 |
+| English | `AA01 x2`, `AA01 *3`, `AA01 2pcs` | Quantity: 2, 3, 2 |
+| Number after code | `AA01 2` | Quantity: 2 |
+
+### Confirmation Words
+
+| Language | Words |
+|----------|-------|
+| Lao | ຖືກ, ແມ່ນ, ເອົາ, ສັ່ງ, ຕົກລົງ, ໂອເຄ |
+| Thai | ใช่, ถูก, เอา, สั่ง, ตกลง, โอเค |
+| English | yes, ok, confirm, correct, sure |
+
+### Cancellation Words
+
+| Language | Words |
+|----------|-------|
+| Lao | ບໍ່, ຍົກເລີກ, ເຊົາ |
+| Thai | ไม่, ยกเลิก, ไม่เอา |
+| English | no, cancel, stop |
 
 ---
 
@@ -6276,6 +7804,46 @@ const createPost = async (postData) => {
 ---
 
 ## 📝 Changelog
+
+### 📱 Version 2.14.0 - Multi-Page Social Connection
+
+**🎯 NEW FEATURE: Connect Multiple Facebook Pages & Instagram Accounts**
+
+Complete multi-page social connection system! Users can now connect multiple Facebook Pages and their linked Instagram Business accounts, with per-page AI Chatbot and Auto Posting settings.
+
+**New Endpoints:**
+- `POST /brands/:id/social/facebook/available-pages` - Get available pages after SDK login
+- `POST /brands/:id/social/connect-pages` - Connect multiple pages at once
+- `GET /brands/:id/social/pages` - List all connected pages with status
+- `GET /brands/:id/social/pages/:id` - Get single page details
+- `PATCH /brands/:id/social/pages/:id` - Update AI/auto-post settings per page
+- `DELETE /brands/:id/social/pages/:id` - Disconnect page (optionally with linked Instagram)
+- `POST /brands/:id/social/pages/:id/reconnect` - Refresh expired token
+- `PATCH /brands/:id/social/pages/bulk-update` - Bulk update settings
+
+**Features:**
+- 📄 **Multi-Page Support** - Connect unlimited Facebook Pages per brand
+- 📸 **Instagram Linking** - Auto-detect and connect linked Instagram Business accounts
+- ⚙️ **Per-Page Settings** - Enable/disable AI Chatbot and Auto Posting per page
+- 🔗 **Page Status Tracking** - Monitor token expiry and connection health
+- 🔄 **Token Refresh** - Easy reconnection when tokens expire
+- 📊 **Connection Summary** - Dashboard-ready statistics
+
+**Page Selection Flow:**
+```
+1. User logs in with Facebook SDK
+2. Call /available-pages → Get list with Instagram accounts
+3. Show page selection UI with checkboxes
+4. Call /connect-pages → Connect selected pages
+5. ✅ All pages active with AI Chatbot enabled!
+```
+
+**Database Updates:**
+- New fields: `ai_enabled`, `auto_post_enabled`, `linked_facebook_connection_id`
+- New status tracking: `connected`, `token_expired`, `error`
+- Indexes for fast lookups by brand, platform, status
+
+---
 
 ### 💬 Version 2.10.0 - Conversation Management API
 
@@ -6645,6 +8213,126 @@ GET /content-plans/:id → 200 OK
 
 ---
 
+### ✨ Version 2.17.0 - Production-Ready Redis WebSocket 🆕
+
+**🚀 MAJOR INFRASTRUCTURE UPGRADE:**
+
+This release transforms the WebSocket system from a single-server implementation to a production-ready, horizontally scalable architecture using Redis.
+
+📡 **Redis-Backed Session Store:**
+- Client sessions stored in Redis (survives server restarts)
+- Cross-server session discovery and management
+- Automatic TTL-based session expiry (1 hour default)
+- Graceful cleanup of stale sessions
+
+🔄 **Redis Pub/Sub Broadcasting:**
+- Messages broadcast to all server instances via Redis Pub/Sub
+- User connected to Server A receives messages sent from Server B
+- Brand-scoped subscriptions work across all servers
+- Zero message loss during normal operations
+
+⚡ **Server Coordination:**
+- Each server registers with unique ID
+- 30-second heartbeat keeps registration alive
+- Dead servers detected and cleaned up automatically
+- No single point of failure (with Redis Cluster)
+
+📊 **Enhanced Admin Stats:**
+- `GET /admin/websocket/stats` shows cluster-wide statistics
+- `server_id` - This server's unique identifier
+- `local_clients` - Clients connected to this server
+- `total_clients` - Clients across all servers
+- `active_servers` - Number of healthy servers
+- `servers` - List of all server IDs
+
+**Industry Standard Architecture:**
+- Inspired by Slack, Discord, Socket.IO patterns
+- Supports millions of concurrent connections
+- Ready for Kubernetes/ECS horizontal scaling
+- No code changes needed to add servers
+
+**Redis Key Patterns:**
+```
+ws:server:{serverID}           → Server heartbeat
+ws:client:{clientID}           → Client session JSON
+ws:user:{userID}:clients       → Set of user's clients
+ws:brand:{brandID}:clients     → Set of brand subscribers
+ws:pubsub:all                  → Global broadcast channel
+```
+
+---
+
+### ✨ Version 2.16.0 - Full Real-Time Chat System
+
+**NEW FEATURES:**
+
+📡 **Bidirectional WebSocket:**
+- Client → Server: `mark_read`, `typing_start`, `typing_stop`, `subscribe`, `ping`
+- Server → Client: `ai_response`, `typing`, `message_read`, `conversation_updated`, `unread_count_update`
+- Real-time acknowledgments for all client events
+
+💬 **Read/Unread Management:**
+- `POST /conversations/:id/read` - Mark conversation as read
+- `POST /conversations/:id/messages/read` - Mark specific messages
+- `GET /conversations/unread-summary` - Get unread counts (badge)
+- Automatic unread count tracking per conversation
+
+⌨️ **Typing Indicators:**
+- `POST /conversations/:id/typing` - Send typing to customer
+- WebSocket broadcast when customer is typing
+- Facebook Messenger integration
+
+✅ **Read Receipts:**
+- `POST /conversations/:id/send-read-receipt` - Send "Seen ✓✓" to customer
+- Facebook Messenger mark_seen action
+
+📊 **Database Enhancements:**
+- `unread_count` field on Conversation model
+- `is_read`, `read_at`, `read_by` fields on Message model
+- `last_read_at`, `brand_last_seen_at` tracking
+
+---
+
+### ✨ Version 2.15.0 - Real-time Chat + Auto-Order System
+
+**FEATURES:**
+
+🤖 **Auto-Order System:**
+- Automatic product code detection (AA01, B02, SKU-001)
+- Multi-language support (Lao, Thai, English)
+- Quantity parsing (2ອັນ, 3ชิ้น, x5)
+- Automatic order creation from chat
+- Stock management with auto-reduction
+
+📡 **WebSocket Real-time Updates:**
+- `ws://host/ws?token=JWT` connection
+- Real-time new message notifications
+- Real-time new comment notifications
+- Real-time order notifications
+- Brand-scoped subscriptions
+
+🔔 **Granular Notification Preferences:**
+- `chat_message_notifications` - Messenger/DM messages (default: OFF)
+- `comment_notifications` - Post comments (default: OFF)
+- `auto_order_notifications` - Auto-orders (default: ON)
+- Separate from social platform notifications
+
+📦 **Product Enhancements:**
+- `sku` - Product code for auto-order
+- `product_code` - Alias for SKU
+- `stock_quantity` - Inventory tracking
+- `track_inventory` - Enable/disable stock tracking
+- `allow_backorder` - Allow orders when out of stock
+- `GET /brands/:id/products/by-code/:code` - Lookup by code
+- `GET /brands/:id/products/search?q=term` - Search products
+- `PATCH /products/:id/stock` - Update stock
+
+📋 **Order Model Updates:**
+- `source` - manual, auto_chat, website, api
+- `is_auto_order` - Boolean flag for auto-orders
+
+---
+
 ### ✨ Version 2.1.0 - AI Marketing Consultant
 
 **NEW FEATURE: Content Plans**
@@ -6704,7 +8392,7 @@ GET /content-plans/:id → 200 OK
 
 ---
 
-**Last Updated:** 2025-12-05  
-**Version:** 2.13.0 - SDK-Based Social Connection  
+**Last Updated:** 2025-12-07  
+**Version:** 2.17.0 - Production-Ready Redis WebSocket  
 **Follows:** Stripe, GitHub, Shopify patterns  
-**NEW:** SDK-based social connection! 📱 Use native Facebook/TikTok SDKs for seamless login. `POST /social/:platform/connect-sdk`
+**NEW:** 🚀 Redis-backed WebSocket for horizontal scaling! Cross-server broadcasting, session persistence, auto-cleanup.

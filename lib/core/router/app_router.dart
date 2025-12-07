@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../features/chat/data/providers/chat_realtime_provider.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../../features/brand/presentation/screens/brand_info_screen.dart';
@@ -321,17 +323,37 @@ class AppRouter {
 }
 
 // Main scaffold with bottom navigation - 5 tabs
-class MainScaffold extends StatefulWidget {
+class MainScaffold extends ConsumerStatefulWidget {
   final Widget child;
 
   const MainScaffold({super.key, required this.child});
 
   @override
-  State<MainScaffold> createState() => _MainScaffoldState();
+  ConsumerState<MainScaffold> createState() => _MainScaffoldState();
 }
 
-class _MainScaffoldState extends State<MainScaffold> {
+class _MainScaffoldState extends ConsumerState<MainScaffold> {
   int _currentIndex = 0;
+  bool _wsInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Initialize WebSocket when MainScaffold is first built
+    // This happens after user is authenticated and navigates to home
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initWebSocket();
+    });
+  }
+
+  Future<void> _initWebSocket() async {
+    if (_wsInitialized) return; // Only init once
+    _wsInitialized = true;
+
+    print('MainScaffold: Initializing WebSocket...');
+    await ref.read(chatRealtimeProvider.notifier).connect();
+    await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
+  }
 
   void _onTap(int index) {
     setState(() => _currentIndex = index);
@@ -369,6 +391,9 @@ class _MainScaffoldState extends State<MainScaffold> {
       _currentIndex = 4;
     }
 
+    // Get unread count from Riverpod
+    final unreadCount = ref.watch(totalUnreadProvider);
+
     return Scaffold(
       body: widget.child,
       bottomNavigationBar: BottomNavigationBar(
@@ -377,34 +402,49 @@ class _MainScaffoldState extends State<MainScaffold> {
         type: BottomNavigationBarType.fixed,
         selectedItemColor: AppColors.primary,
         unselectedItemColor: AppColors.textSecondary,
-        items: const [
-          BottomNavigationBarItem(
+        items: [
+          const BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
             activeIcon: Icon(Icons.home),
             label: 'Home',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.receipt_long_outlined),
             activeIcon: Icon(Icons.receipt_long),
             label: 'Orders',
           ),
+          // Chats with unread badge
           BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_outline),
-            activeIcon: Icon(Icons.chat_bubble),
+            icon: _buildChatIcon(Icons.chat_bubble_outline, unreadCount),
+            activeIcon: _buildChatIcon(Icons.chat_bubble, unreadCount),
             label: 'Chats',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.auto_awesome_outlined),
             activeIcon: Icon(Icons.auto_awesome),
             label: 'Content',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.more_horiz),
             activeIcon: Icon(Icons.more_horiz),
             label: 'More',
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildChatIcon(IconData icon, int unreadCount) {
+    if (unreadCount == 0) {
+      return Icon(icon);
+    }
+
+    return Badge(
+      label: Text(
+        unreadCount > 99 ? '99+' : '$unreadCount',
+        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+      ),
+      child: Icon(icon),
     );
   }
 }

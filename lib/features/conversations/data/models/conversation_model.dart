@@ -19,9 +19,14 @@ class ConversationModel {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  // Computed properties for UI convenience
-  int get unreadCount => 0; // Calculate from message_count or server
-  bool get aiEnabled => true; // Default to true, can be updated
+  // Real-time update fields
+  final int _unreadCount;
+  final bool _aiEnabled;
+  final String? _lastMessageContent;
+
+  int get unreadCount => _unreadCount;
+  bool get aiEnabled => _aiEnabled;
+  String? get lastMessage => _lastMessageContent;
 
   ConversationModel({
     required this.id,
@@ -43,7 +48,12 @@ class ConversationModel {
     this.orderId,
     required this.createdAt,
     required this.updatedAt,
-  });
+    int unreadCount = 0,
+    bool aiEnabled = true,
+    String? lastMessageContent,
+  })  : _unreadCount = unreadCount,
+        _aiEnabled = aiEnabled,
+        _lastMessageContent = lastMessageContent;
 
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
     return ConversationModel(
@@ -72,6 +82,61 @@ class ConversationModel {
       updatedAt: json['updated_at'] != null
           ? DateTime.parse(json['updated_at'] as String)
           : DateTime.now(),
+      unreadCount: json['unread_count'] as int? ?? 0,
+      aiEnabled: json['ai_enabled'] as bool? ?? true,
+      lastMessageContent: json['last_message_content'] as String? ??
+          json['last_message'] as String?,
+    );
+  }
+
+  /// Create a copy with updated fields (for real-time updates)
+  ConversationModel copyWith({
+    String? id,
+    String? brandId,
+    String? platform,
+    String? platformThreadId,
+    String? customerPlatformId,
+    String? customerName,
+    String? customerProfilePhoto,
+    String? state,
+    String? lastIntent,
+    String? currentProduct,
+    String? customerPhone,
+    String? customerAddress,
+    int? messageCount,
+    DateTime? lastMessageAt,
+    String? detectedLanguage,
+    bool? convertedToOrder,
+    String? orderId,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    int? unreadCount,
+    bool? aiEnabled,
+    String? lastMessageContent,
+  }) {
+    return ConversationModel(
+      id: id ?? this.id,
+      brandId: brandId ?? this.brandId,
+      platform: platform ?? this.platform,
+      platformThreadId: platformThreadId ?? this.platformThreadId,
+      customerPlatformId: customerPlatformId ?? this.customerPlatformId,
+      customerName: customerName ?? this.customerName,
+      customerProfilePhoto: customerProfilePhoto ?? this.customerProfilePhoto,
+      state: state ?? this.state,
+      lastIntent: lastIntent ?? this.lastIntent,
+      currentProduct: currentProduct ?? this.currentProduct,
+      customerPhone: customerPhone ?? this.customerPhone,
+      customerAddress: customerAddress ?? this.customerAddress,
+      messageCount: messageCount ?? this.messageCount,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      detectedLanguage: detectedLanguage ?? this.detectedLanguage,
+      convertedToOrder: convertedToOrder ?? this.convertedToOrder,
+      orderId: orderId ?? this.orderId,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      unreadCount: unreadCount ?? this._unreadCount,
+      aiEnabled: aiEnabled ?? this._aiEnabled,
+      lastMessageContent: lastMessageContent ?? this._lastMessageContent,
     );
   }
 
@@ -132,9 +197,6 @@ class ConversationModel {
   bool get isActive {
     return !['completed', 'cancelled', 'abandoned'].contains(state);
   }
-
-  // Get last message preview from context (if available)
-  String? get lastMessage => null; // Would need to add to API response
 }
 
 class MessageModel {
@@ -149,7 +211,8 @@ class MessageModel {
   final Map<String, dynamic>? extractedEntities;
   final String? detectedLanguage;
   final double? sentimentScore;
-  final String? deliveryStatus; // 'sent', 'delivered', 'read', 'failed'
+  final String?
+      deliveryStatus; // 'sending', 'sent', 'delivered', 'read', 'failed'
   final DateTime? deliveredAt;
   final String? aiModel;
   final int? aiLatencyMs;
@@ -159,7 +222,7 @@ class MessageModel {
     required this.id,
     required this.conversationId,
     required this.sender,
-    required this.type,
+    this.type = 'text',
     required this.content,
     this.platformMessageId,
     this.detectedIntent,

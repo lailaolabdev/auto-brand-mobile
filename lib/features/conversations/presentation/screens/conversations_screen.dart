@@ -1,30 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/network/dio_client.dart';
+import '../../../chat/data/providers/chat_realtime_provider.dart';
 import '../../data/models/conversation_model.dart';
 
-class ConversationsScreen extends StatefulWidget {
+class ConversationsScreen extends ConsumerStatefulWidget {
   const ConversationsScreen({super.key});
 
   @override
-  State<ConversationsScreen> createState() => _ConversationsScreenState();
+  ConsumerState<ConversationsScreen> createState() =>
+      _ConversationsScreenState();
 }
 
-class _ConversationsScreenState extends State<ConversationsScreen>
+class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  List<ConversationModel> _conversations = [];
-  bool _isLoading = true;
   String _selectedFilter = 'all';
 
-  // Updated tabs to match API state values
   final List<Map<String, String>> _filterTabs = [
     {'key': 'all', 'label': 'All'},
-    {'key': 'active', 'label': 'Active'}, // active=true query param
+    {'key': 'active', 'label': 'Active'},
     {'key': 'interested', 'label': 'Interested'},
     {'key': 'completed', 'label': 'Completed'},
   ];
@@ -34,7 +32,17 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     super.initState();
     _tabController = TabController(length: _filterTabs.length, vsync: this);
     _tabController.addListener(_onTabChanged);
-    _loadConversations();
+
+    // Initialize WebSocket connection and load data
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initRealtime();
+    });
+  }
+
+  Future<void> _initRealtime() async {
+    final notifier = ref.read(chatRealtimeProvider.notifier);
+    await notifier.connect();
+    await notifier.loadConversations(status: _selectedFilter);
   }
 
   @override
@@ -48,56 +56,16 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     setState(() {
       _selectedFilter = _filterTabs[_tabController.index]['key']!;
     });
-    _loadConversations();
+    ref.read(chatRealtimeProvider.notifier).loadConversations(
+          status: _selectedFilter,
+        );
   }
 
-  Future<void> _loadConversations() async {
-    setState(() => _isLoading = true);
-    try {
-      final dio = DioClient().dio;
-      String endpoint = '/brands/current/conversations';
-
-      // Build query params based on filter
-      final queryParams = <String, String>{};
-      switch (_selectedFilter) {
-        case 'active':
-          queryParams['active'] = 'true';
-          break;
-        case 'interested':
-          queryParams['state'] = 'interested';
-          break;
-        case 'completed':
-          queryParams['state'] = 'completed';
-          break;
-        // 'all' - no filter
-      }
-
-      if (queryParams.isNotEmpty) {
-        endpoint +=
-            '?${queryParams.entries.map((e) => '${e.key}=${e.value}').join('&')}';
-      }
-
-      final response = await dio.get(endpoint);
-
-      if (response.data != null && response.data['data'] != null) {
-        final data = response.data['data'] as List;
-        setState(() {
-          _conversations =
-              data.map((json) => ConversationModel.fromJson(json)).toList();
-        });
-      } else {
-        setState(() => _conversations = []);
-      }
-    } on DioException catch (e) {
-      print('ERROR - Loading conversations: $e');
-      // Don't show error for 404 - API might not be ready yet
-      // The empty state will show "No conversations" instead
-      setState(() => _conversations = []);
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+  Future<void> _refreshConversations() async {
+    await ref.read(chatRealtimeProvider.notifier).loadConversations(
+          status: _selectedFilter,
+        );
+    await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
   }
 
   String _formatTime(DateTime? time) {
@@ -114,12 +82,43 @@ class _ConversationsScreenState extends State<ConversationsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final chatState = ref.watch(chatRealtimeProvider);
+    final isConnected = chatState.isConnected;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
-        title: const Text('AI Conversations'),
+        title: Row(
+          children: [
+            const Text('AI Conversations'),
+            const SizedBox(width: 8),
+            // Connection status indicator
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    isConnected ? AppColors.success : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
         actions: [
+          // Unread count badge
+          if (chatState.totalUnread > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Chip(
+                label: Text(
+                  '${chatState.totalUnread} unread',
+                  style: AppTextStyles.caption.copyWith(color: Colors.white),
+                ),
+                backgroundColor: AppColors.error,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.search),
             onPressed: () {
@@ -135,17 +134,19 @@ class _ConversationsScreenState extends State<ConversationsScreen>
           indicatorColor: AppColors.primary,
         ),
       ),
-      body: _isLoading
+      body: chatState.isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: _loadConversations,
-              child: _conversations.isEmpty
+              onRefresh: _refreshConversations,
+              child: chatState.conversations.isEmpty
                   ? _buildEmptyState()
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _conversations.length,
-                      itemBuilder: (context, index) =>
-                          _buildConversationTile(_conversations[index]),
+                      itemCount: chatState.conversations.length,
+                      itemBuilder: (context, index) => _buildConversationTile(
+                        chatState.conversations[index],
+                        chatState.typingIndicators,
+                      ),
                     ),
             ),
     );
@@ -153,56 +154,73 @@ class _ConversationsScreenState extends State<ConversationsScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
-                shape: BoxShape.circle,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child:
+                    Icon(Icons.smart_toy, size: 64, color: AppColors.primary),
               ),
-              child: Icon(Icons.smart_toy, size: 64, color: AppColors.primary),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'AI Conversations',
-              style: AppTextStyles.h2,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'When customers message you on Facebook or TikTok, '
-              'our AI will automatically respond and help close sales!',
-              style:
-                  AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/connect-accounts'),
-              icon: const Icon(Icons.link),
-              label: const Text('Connect Social Accounts'),
-            ),
-          ],
+              const SizedBox(height: 24),
+              Text(
+                'AI Conversations',
+                style: AppTextStyles.h2,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'When customers message you on Facebook or TikTok, '
+                'our AI will automatically respond and help close sales!',
+                style:
+                    AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/connect-accounts'),
+                icon: const Icon(Icons.link),
+                label: const Text('Connect Social Accounts'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildConversationTile(ConversationModel convo) {
+  Widget _buildConversationTile(
+    ConversationModel convo,
+    Map<String, bool> typingIndicators,
+  ) {
+    final isTyping = typingIndicators[convo.id] ?? false;
+
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: InkWell(
-        onTap: () => context.push('/chat/${convo.id}'),
+        onTap: () async {
+          // Mark as read when opening conversation
+          await ref
+              .read(chatRealtimeProvider.notifier)
+              .markConversationAsRead(convo.id);
+          if (mounted) {
+            context.push('/chat/${convo.id}');
+          }
+        },
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Avatar
+              // Avatar with unread indicator
               Stack(
                 children: [
                   CircleAvatar(
@@ -222,8 +240,35 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                           )
                         : null,
                   ),
+                  // Unread indicator
+                  if (convo.unreadCount > 0)
+                    Positioned(
+                      top: -2,
+                      right: -2,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppColors.error,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 20,
+                          minHeight: 20,
+                        ),
+                        child: Text(
+                          convo.unreadCount > 9 ? '9+' : '${convo.unreadCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
                   // Active indicator
-                  if (convo.isActive)
+                  if (convo.isActive && convo.unreadCount == 0)
                     Positioned(
                       bottom: 0,
                       right: 0,
@@ -252,7 +297,9 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                           child: Text(
                             convo.customerName,
                             style: AppTextStyles.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: convo.unreadCount > 0
+                                  ? FontWeight.bold
+                                  : FontWeight.w600,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -261,44 +308,55 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                         Text(
                           _formatTime(convo.lastMessageAt),
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
+                            color: convo.unreadCount > 0
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                            fontWeight: convo.unreadCount > 0
+                                ? FontWeight.w600
+                                : FontWeight.normal,
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
 
-                    // State badge and intent
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: _getStateColor(convo.state).withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
+                    // Typing indicator or last message
+                    if (isTyping)
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 12,
+                            child: _TypingDots(),
                           ),
-                          child: Text(
-                            convo.stateLabel,
+                          const SizedBox(width: 4),
+                          Text(
+                            'typing...',
                             style: AppTextStyles.caption.copyWith(
-                              color: _getStateColor(convo.state),
-                              fontWeight: FontWeight.w500,
+                              color: AppColors.primary,
+                              fontStyle: FontStyle.italic,
                             ),
                           ),
-                        ),
-                        if (convo.lastIntent != null) ...[
-                          const SizedBox(width: 8),
-                          Icon(
-                            _getIntentIcon(convo.lastIntent!),
-                            size: 14,
-                            color: AppColors.textSecondary,
-                          ),
                         ],
-                      ],
-                    ),
+                      )
+                    else
+                      Text(
+                        convo.lastMessage ?? 'No messages yet',
+                        style: AppTextStyles.body.copyWith(
+                          color: convo.unreadCount > 0
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                          fontWeight: convo.unreadCount > 0
+                              ? FontWeight.w500
+                              : FontWeight.normal,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+
                     const SizedBox(height: 8),
 
-                    // Platform and order info
+                    // Platform, state, and badges
                     Row(
                       children: [
                         // Platform badge
@@ -323,21 +381,49 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                           ),
                         ),
 
-                        // Language badge
-                        if (convo.detectedLanguage != null) ...[
+                        const SizedBox(width: 8),
+
+                        // State badge
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: _getStateColor(convo.state).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            convo.stateLabel,
+                            style: AppTextStyles.caption.copyWith(
+                              color: _getStateColor(convo.state),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+
+                        // AI enabled indicator
+                        if (convo.aiEnabled) ...[
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.divider,
+                              color: AppColors.primary.withOpacity(0.1),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(
-                              convo.detectedLanguage!.toUpperCase(),
-                              style: AppTextStyles.caption.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.smart_toy,
+                                    size: 12, color: AppColors.primary),
+                                const SizedBox(width: 2),
+                                Text(
+                                  'AI',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -359,7 +445,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                                     size: 12, color: AppColors.success),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Has Order',
+                                  'Order',
                                   style: AppTextStyles.caption.copyWith(
                                     color: AppColors.success,
                                   ),
@@ -368,23 +454,6 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                             ),
                           ),
                         ],
-
-                        // Converted badge
-                        if (convo.convertedToOrder && !convo.hasOrder) ...[
-                          const SizedBox(width: 8),
-                          Icon(Icons.check_circle,
-                              size: 16, color: AppColors.success),
-                        ],
-
-                        const Spacer(),
-
-                        // Message count
-                        Text(
-                          '${convo.messageCount} msgs',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
                       ],
                     ),
                   ],
@@ -423,23 +492,85 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         return AppColors.textSecondary;
     }
   }
+}
 
-  IconData _getIntentIcon(String intent) {
-    switch (intent) {
-      case 'price_inquiry':
-        return Icons.attach_money;
-      case 'product_inquiry':
-        return Icons.help_outline;
-      case 'order':
-        return Icons.shopping_cart;
-      case 'greeting':
-        return Icons.waving_hand;
-      case 'complaint':
-        return Icons.warning;
-      case 'tracking':
-        return Icons.local_shipping;
-      default:
-        return Icons.chat_bubble_outline;
+/// Animated typing dots indicator
+class _TypingDots extends StatefulWidget {
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with TickerProviderStateMixin {
+  late List<AnimationController> _controllers;
+  late List<Animation<double>> _animations;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = List.generate(
+      3,
+      (i) => AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 400),
+      ),
+    );
+
+    _animations = _controllers.map((controller) {
+      return Tween<double>(begin: 0, end: -4).animate(
+        CurvedAnimation(parent: controller, curve: Curves.easeInOut),
+      );
+    }).toList();
+
+    _startAnimation();
+  }
+
+  void _startAnimation() async {
+    while (mounted) {
+      for (int i = 0; i < 3; i++) {
+        if (!mounted) break;
+        _controllers[i].forward();
+        await Future.delayed(const Duration(milliseconds: 150));
+      }
+      for (int i = 0; i < 3; i++) {
+        if (!mounted) break;
+        _controllers[i].reverse();
+        await Future.delayed(const Duration(milliseconds: 150));
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    for (var controller in _controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(3, (i) {
+        return AnimatedBuilder(
+          animation: _animations[i],
+          builder: (context, child) {
+            return Transform.translate(
+              offset: Offset(0, _animations[i].value),
+              child: Container(
+                width: 4,
+                height: 4,
+                margin: const EdgeInsets.symmetric(horizontal: 1),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            );
+          },
+        );
+      }),
+    );
   }
 }

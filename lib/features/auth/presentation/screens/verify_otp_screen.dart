@@ -56,6 +56,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
           context.go('/onboarding/brand-info');
         } else {
           // Existing user - go to home
+          // WebSocket will be initialized by MainScaffold
           await storage.saveCurrentBrandId(brands[0]['id']);
           context.go('/home');
         }
