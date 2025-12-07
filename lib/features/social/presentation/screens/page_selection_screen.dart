@@ -26,30 +26,33 @@ class PageSelectionScreen extends ConsumerStatefulWidget {
 
 class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
   bool _isConnecting = false;
+  bool _isDisposed = false; // Track disposal state
   final Set<String> _selectedPageIds = {};
-  final Map<String, bool> _instagramSelection =
-      {}; // pageId -> connectInstagram
+  final Map<String, bool> _instagramSelection = {};
 
   @override
   void initState() {
     super.initState();
     // Load available pages when screen initializes
-    Future.microtask(() {
-      ref.read(availablePagesProvider.notifier).loadAvailablePages(
-            widget.accessToken,
-          );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed) {
+        ref.read(availablePagesProvider.notifier).loadAvailablePages(
+              widget.accessToken,
+            );
+      }
     });
   }
 
   @override
   void dispose() {
-    // Clear the available pages state when leaving the screen
-    ref.read(availablePagesProvider.notifier).clear();
+    _isDisposed = true;
+    // Don't call ref.read() here - it can cause issues
+    // The provider will be cleared when we navigate away naturally
     super.dispose();
   }
 
   void _togglePageSelection(FacebookPage page) {
-    if (page.isConnected) return; // Can't select already connected pages
+    if (page.isConnected || _isDisposed) return;
 
     setState(() {
       if (_selectedPageIds.contains(page.pageId)) {
@@ -65,14 +68,17 @@ class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
   }
 
   void _toggleInstagramSelection(String pageId) {
+    if (_isDisposed) return;
     setState(() {
       _instagramSelection[pageId] = !(_instagramSelection[pageId] ?? false);
     });
   }
 
   Future<void> _connectSelectedPages() async {
-    if (_selectedPageIds.isEmpty) {
-      AppSnackBar.showInfo(context, 'Please select at least one page');
+    if (_selectedPageIds.isEmpty || _isDisposed) {
+      if (!_isDisposed) {
+        AppSnackBar.showInfo(context, 'Please select at least one page');
+      }
       return;
     }
 
@@ -92,14 +98,19 @@ class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
                 pages: pages,
               );
 
-      if (success && mounted) {
+      // Check mounted AND not disposed before UI updates
+      if (success && mounted && !_isDisposed) {
+        // Clear available pages before navigating
+        ref.read(availablePagesProvider.notifier).clear();
         // Pop back with success
         context.pop(true);
-      } else if (mounted) {
+      } else if (mounted && !_isDisposed) {
         AppSnackBar.showError(context, 'Failed to connect pages');
       }
     } finally {
-      if (mounted) setState(() => _isConnecting = false);
+      if (mounted && !_isDisposed) {
+        setState(() => _isConnecting = false);
+      }
     }
   }
 
@@ -120,16 +131,17 @@ class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
     final error = state.error;
     final userName = state.userName ?? widget.userName;
 
-    // Listen for errors
-    ref.listen<AvailablePagesState>(availablePagesProvider, (prev, next) {
-      if (next.error != null && prev?.error != next.error) {
-        AppSnackBar.showError(context, next.error!);
-        // Go back if we can't load pages
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) context.pop();
-        });
-      }
-    });
+    // Handle errors - but only if not disposed
+    if (error != null && !_isDisposed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isDisposed) {
+          AppSnackBar.showError(context, error);
+          Future.delayed(const Duration(seconds: 2), () {
+            if (mounted && !_isDisposed) context.pop();
+          });
+        }
+      });
+    }
 
     // Pre-select pages that are not already connected (on first load)
     if (!isLoading && pages.isNotEmpty && _selectedPageIds.isEmpty) {
@@ -150,7 +162,10 @@ class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
         title: const Text('Select Pages'),
         leading: IconButton(
           icon: const Icon(Icons.close),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            ref.read(availablePagesProvider.notifier).clear();
+            context.pop();
+          },
         ),
       ),
       body: isLoading
@@ -241,7 +256,10 @@ class _PageSelectionScreenState extends ConsumerState<PageSelectionScreen> {
             ),
             const SizedBox(height: 24),
             ElevatedButton(
-              onPressed: () => context.pop(),
+              onPressed: () {
+                ref.read(availablePagesProvider.notifier).clear();
+                context.pop();
+              },
               child: const Text('Go Back'),
             ),
           ],

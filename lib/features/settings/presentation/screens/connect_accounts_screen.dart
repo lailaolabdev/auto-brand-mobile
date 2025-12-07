@@ -20,6 +20,7 @@ class ConnectAccountsScreen extends ConsumerStatefulWidget {
 
 class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
   bool _isConnecting = false;
+  bool _isDisposed = false; // Track disposal state
 
   // Platform definitions
   final List<SocialPlatform> _platforms = [
@@ -60,14 +61,22 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
   void initState() {
     super.initState();
     // Load connections when screen initializes
-    Future.microtask(() {
-      ref.read(socialConnectionsProvider.notifier).loadConnections();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed) {
+        ref.read(socialConnectionsProvider.notifier).loadConnections();
+      }
     });
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
   }
 
   /// Connect with Facebook SDK and navigate to page selection
   Future<void> _connectWithFacebook() async {
-    if (_isConnecting) return;
+    if (_isConnecting || _isDisposed) return;
     setState(() => _isConnecting = true);
 
     try {
@@ -77,12 +86,14 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
             _platforms.firstWhere((p) => p.platform == 'facebook').permissions,
       );
 
+      if (_isDisposed) return;
+
       if (result.status == LoginStatus.success) {
         final accessToken = result.accessToken?.token;
         final userData = await FacebookAuth.instance.getUserData();
         final userName = userData['name'] as String?;
 
-        if (accessToken != null && mounted) {
+        if (accessToken != null && mounted && !_isDisposed) {
           // Navigate to page selection screen
           final success = await context.push<bool>(
             '/social/select-pages',
@@ -92,14 +103,13 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
             },
           );
 
-          // Connections are automatically refreshed via Riverpod
-          // No need to manually reload here
-          if (success == true && mounted) {
+          // Show success message if pages were connected
+          if (success == true && mounted && !_isDisposed) {
             AppSnackBar.showSuccess(context, 'Pages connected successfully!');
           }
         }
       } else if (result.status == LoginStatus.cancelled) {
-        if (mounted) {
+        if (mounted && !_isDisposed) {
           AppSnackBar.showInfo(context, 'Login cancelled');
         }
       } else {
@@ -107,18 +117,20 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
       }
     } catch (e) {
       print('ERROR - Facebook Connect Failed: $e');
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(context, 'Failed to connect. Please try again.');
       }
     } finally {
-      if (mounted) setState(() => _isConnecting = false);
+      if (mounted && !_isDisposed) {
+        setState(() => _isConnecting = false);
+      }
     }
   }
 
   /// Connect with TikTok via OAuth (for future use)
   // ignore: unused_element
   Future<void> _connectWithTikTok() async {
-    if (_isConnecting) return;
+    if (_isConnecting || _isDisposed) return;
     setState(() => _isConnecting = true);
 
     try {
@@ -126,7 +138,7 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
 
-        if (mounted) {
+        if (mounted && !_isDisposed) {
           final shouldRefresh = await AppDialog.showConfirm(
             context: context,
             title: 'Complete Authentication',
@@ -136,7 +148,7 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
             cancelText: 'Cancel',
           );
 
-          if (shouldRefresh) {
+          if (shouldRefresh && !_isDisposed) {
             ref.read(socialConnectionsProvider.notifier).loadConnections();
           }
         }
@@ -145,26 +157,34 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
       }
     } catch (e) {
       print('ERROR - TikTok Connect Failed: $e');
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(context, 'TikTok connection not available yet.');
       }
     } finally {
-      if (mounted) setState(() => _isConnecting = false);
+      if (mounted && !_isDisposed) {
+        setState(() => _isConnecting = false);
+      }
     }
   }
 
   /// Navigate to manage pages screen
   void _manageFacebookPages() async {
+    if (_isDisposed) return;
     await context.push('/social/manage-pages', extra: {'platform': 'facebook'});
     // Refresh after returning from manage pages
-    ref.read(socialConnectionsProvider.notifier).loadConnections();
+    if (!_isDisposed) {
+      ref.read(socialConnectionsProvider.notifier).loadConnections();
+    }
   }
 
   /// Navigate to manage pages (all platforms)
   void _manageAllPages() async {
+    if (_isDisposed) return;
     await context.push('/social/manage-pages', extra: {'platform': 'all'});
     // Refresh after returning from manage pages
-    ref.read(socialConnectionsProvider.notifier).loadConnections();
+    if (!_isDisposed) {
+      ref.read(socialConnectionsProvider.notifier).loadConnections();
+    }
   }
 
   @override
@@ -176,13 +196,16 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
     final totalConnected = connections.where((c) => c.isConnected).length;
     final totalExpired = connections.where((c) => c.isExpired).length;
 
-    // Show error if any
-    ref.listen<SocialConnectionsState>(socialConnectionsProvider, (prev, next) {
-      if (next.error != null && prev?.error != next.error) {
-        AppSnackBar.showError(context, next.error!);
-        ref.read(socialConnectionsProvider.notifier).clearError();
-      }
-    });
+    // Handle error with proper disposal check
+    final error = state.error;
+    if (error != null && !_isDisposed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isDisposed) {
+          AppSnackBar.showError(context, error);
+          ref.read(socialConnectionsProvider.notifier).clearError();
+        }
+      });
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -205,9 +228,13 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: () => ref
-                  .read(socialConnectionsProvider.notifier)
-                  .loadConnections(),
+              onRefresh: () async {
+                if (!_isDisposed) {
+                  await ref
+                      .read(socialConnectionsProvider.notifier)
+                      .loadConnections();
+                }
+              },
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
