@@ -19,6 +19,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   String _selectedFilter = 'all';
+  bool _isDisposed = false;
 
   final List<Map<String, String>> _filterTabs = [
     {'key': 'all', 'label': 'All'},
@@ -35,37 +36,48 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
     // Initialize WebSocket connection and load data
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _initRealtime();
+      if (!_isDisposed) {
+        _initRealtime();
+      }
     });
   }
 
   Future<void> _initRealtime() async {
+    if (_isDisposed) return;
     final notifier = ref.read(chatRealtimeProvider.notifier);
     await notifier.connect();
-    await notifier.loadConversations(status: _selectedFilter);
+    if (!_isDisposed) {
+      await notifier.loadConversations(status: _selectedFilter);
+    }
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _tabController.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (_tabController.indexIsChanging) return;
+    if (_tabController.indexIsChanging || _isDisposed) return;
     setState(() {
       _selectedFilter = _filterTabs[_tabController.index]['key']!;
     });
-    ref.read(chatRealtimeProvider.notifier).loadConversations(
-          status: _selectedFilter,
-        );
+    if (!_isDisposed) {
+      ref.read(chatRealtimeProvider.notifier).loadConversations(
+            status: _selectedFilter,
+          );
+    }
   }
 
   Future<void> _refreshConversations() async {
+    if (_isDisposed) return;
     await ref.read(chatRealtimeProvider.notifier).loadConversations(
           status: _selectedFilter,
         );
-    await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
+    if (!_isDisposed) {
+      await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
+    }
   }
 
   String _formatTime(DateTime? time) {
@@ -356,37 +368,38 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
                     const SizedBox(height: 8),
 
-                    // Platform, state, and badges
-                    Row(
+                    // Platform, state, and badges - Use Wrap to prevent overflow
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
                         // Platform badge
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: AppColors.divider,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(convo.platformIcon,
-                                  style: const TextStyle(fontSize: 12)),
-                              const SizedBox(width: 4),
+                                  style: const TextStyle(fontSize: 10)),
+                              const SizedBox(width: 3),
                               Text(
                                 convo.platform,
-                                style: AppTextStyles.caption,
+                                style: AppTextStyles.caption
+                                    .copyWith(fontSize: 10),
                               ),
                             ],
                           ),
                         ),
 
-                        const SizedBox(width: 8),
-
                         // State badge
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: _getStateColor(convo.state).withOpacity(0.1),
                             borderRadius: BorderRadius.circular(8),
@@ -394,6 +407,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                           child: Text(
                             convo.stateLabel,
                             style: AppTextStyles.caption.copyWith(
+                              fontSize: 10,
                               color: _getStateColor(convo.state),
                               fontWeight: FontWeight.w500,
                             ),
@@ -401,11 +415,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                         ),
 
                         // AI enabled indicator
-                        if (convo.aiEnabled) ...[
-                          const SizedBox(width: 8),
+                        if (convo.aiEnabled)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 4),
+                                horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.primary.withOpacity(0.1),
                               borderRadius: BorderRadius.circular(8),
@@ -414,11 +427,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.smart_toy,
-                                    size: 12, color: AppColors.primary),
+                                    size: 10, color: AppColors.primary),
                                 const SizedBox(width: 2),
                                 Text(
                                   'AI',
                                   style: AppTextStyles.caption.copyWith(
+                                    fontSize: 10,
                                     color: AppColors.primary,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -426,34 +440,32 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                               ],
                             ),
                           ),
-                        ],
 
                         // Order badge
-                        if (convo.hasOrder) ...[
-                          const SizedBox(width: 8),
+                        if (convo.hasOrder)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
+                                horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.success.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(8),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.shopping_bag,
-                                    size: 12, color: AppColors.success),
-                                const SizedBox(width: 4),
+                                    size: 10, color: AppColors.success),
+                                const SizedBox(width: 2),
                                 Text(
                                   'Order',
                                   style: AppTextStyles.caption.copyWith(
+                                    fontSize: 10,
                                     color: AppColors.success,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ],

@@ -210,7 +210,26 @@ class ChatWebSocketService {
     try {
       final jsonData = jsonDecode(data as String) as Map<String, dynamic>;
       final eventType = jsonData['type'] as String?;
+      print('WebSocket: ═══════════════════════════════════════════');
       print('WebSocket: Received - $eventType');
+
+      // Enhanced logging for new message events
+      if (eventType == 'new_comment' ||
+          eventType == 'new_message' ||
+          eventType == 'new_dm' ||
+          eventType == 'customer_message') {
+        print('WebSocket: 📩 NEW MESSAGE EVENT DETAILS:');
+        print('WebSocket:   Type: $eventType');
+        final eventData = jsonData['data'] as Map<String, dynamic>?;
+        if (eventData != null) {
+          print('WebSocket:   ConversationId: ${eventData['conversation_id']}');
+          print('WebSocket:   CustomerName: ${eventData['customer_name']}');
+          print('WebSocket:   Message: "${eventData['message']}"');
+          print('WebSocket:   Platform: ${eventData['platform']}');
+          print('WebSocket:   MessageId: ${eventData['message_id']}');
+        }
+        print('WebSocket:   Full Data: $jsonData');
+      }
 
       // Handle error events specially
       if (eventType == 'error') {
@@ -221,12 +240,16 @@ class ChatWebSocketService {
       final event = ChatEvent.fromJson(jsonData);
       _eventController?.add(event);
 
+      // Log successful event emission
+      print('WebSocket: ✅ Event emitted to stream: ${event.runtimeType}');
+
       // Handle pong for keep-alive logging
       if (event is PongEvent) {
         print('WebSocket: Received pong at ${DateTime.now()}');
       }
-    } catch (e) {
-      print('WebSocket: Error parsing message - $e');
+    } catch (e, stackTrace) {
+      print('WebSocket: ❌ Error parsing message - $e');
+      print('WebSocket: StackTrace: $stackTrace');
       print('WebSocket: Raw message: $data');
     }
   }

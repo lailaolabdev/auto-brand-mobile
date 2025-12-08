@@ -22,6 +22,9 @@ abstract class ChatEvent {
 
     switch (type) {
       case 'new_message':
+      case 'new_comment': // Facebook/Instagram comments
+      case 'new_dm': // Direct messages
+      case 'customer_message': // Alternative event name
         return NewMessageEvent.fromJson(json, timestamp, brandId, data);
       case 'ai_response':
         return AIResponseEvent.fromJson(json, timestamp, brandId, data);

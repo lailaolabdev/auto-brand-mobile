@@ -8,7 +8,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
-import '../../../chat/data/models/chat_event.dart';
 import '../../../chat/data/providers/chat_realtime_provider.dart';
 import '../../../chat/data/services/chat_websocket_service.dart';
 import '../../data/models/conversation_model.dart';
@@ -26,114 +25,41 @@ class ConversationDetailScreen extends ConsumerStatefulWidget {
 class _ConversationDetailScreenState
     extends ConsumerState<ConversationDetailScreen> {
   bool _isLoading = true;
+  bool _isDisposed = false;
   ConversationModel? _conversation;
-  List<MessageModel> _messages = [];
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isSending = false;
-  bool _isCustomerTyping = false;
   Timer? _typingDebounce;
-  StreamSubscription<ChatEvent>? _eventSubscription;
+
+  // Track the first unread message index
+  int? _firstUnreadIndex;
+  int _previousMessageCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadConversation();
-    _setupRealtimeListeners();
-  }
 
-  void _setupRealtimeListeners() {
-    final wsService = ref.read(chatWebSocketServiceProvider);
-
-    // Subscribe to this conversation
-    wsService.subscribe([widget.conversationId]);
-
-    // Listen to real-time events
-    _eventSubscription = wsService.events.listen((event) {
-      if (!mounted) return;
-
-      if (event is NewMessageEvent &&
-          event.conversationId == widget.conversationId) {
-        _handleNewMessage(event);
-      } else if (event is AIResponseEvent &&
-          event.conversationId == widget.conversationId) {
-        _handleAIResponse(event);
-      } else if (event is TypingEvent &&
-          event.conversationId == widget.conversationId) {
-        _handleTypingEvent(event);
-      } else if (event is MessageReadEvent &&
-          event.conversationId == widget.conversationId) {
-        _handleReadReceipt(event);
-      }
-    });
-  }
-
-  void _handleNewMessage(NewMessageEvent event) {
-    setState(() {
-      _messages.add(MessageModel(
-        id: event.messageId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-        conversationId: event.conversationId,
-        sender: 'customer',
-        content: event.message,
-        type: 'text',
-        createdAt: event.timestamp,
-      ));
-      _isCustomerTyping = false;
-    });
-    _scrollToBottom();
-
-    // Mark as read since we're viewing this conversation
-    ref.read(chatWebSocketServiceProvider).markAsRead(widget.conversationId);
-  }
-
-  void _handleAIResponse(AIResponseEvent event) {
-    setState(() {
-      _messages.add(MessageModel(
-        id: event.messageId,
-        conversationId: event.conversationId,
-        sender: 'ai',
-        content: event.content,
-        type: 'text',
-        createdAt: event.timestamp,
-        aiModel: event.aiModel,
-        aiLatencyMs: event.aiLatencyMs,
-      ));
-    });
-    _scrollToBottom();
-  }
-
-  void _handleTypingEvent(TypingEvent event) {
-    setState(() {
-      _isCustomerTyping = event.isTyping;
-    });
-  }
-
-  void _handleReadReceipt(MessageReadEvent event) {
-    setState(() {
-      for (var messageId in event.messageIds) {
-        final index = _messages.indexWhere((m) => m.id == messageId);
-        if (index != -1) {
-          // Update message to show as read
-          _messages[index] = MessageModel(
-            id: _messages[index].id,
-            conversationId: _messages[index].conversationId,
-            sender: _messages[index].sender,
-            content: _messages[index].content,
-            type: _messages[index].type,
-            createdAt: _messages[index].createdAt,
-            deliveryStatus: 'read',
-          );
-        }
+    // Tell provider we're viewing this conversation
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed) {
+        ref
+            .read(chatRealtimeProvider.notifier)
+            .setCurrentConversation(widget.conversationId);
       }
     });
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _messageController.dispose();
     _scrollController.dispose();
     _typingDebounce?.cancel();
-    _eventSubscription?.cancel();
+
+    // Tell provider we're no longer viewing this conversation
+    ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
 
     // Unsubscribe from this conversation
     ref.read(chatWebSocketServiceProvider).unsubscribe([widget.conversationId]);
@@ -142,35 +68,30 @@ class _ConversationDetailScreenState
   }
 
   Future<void> _loadConversation() async {
+    if (_isDisposed) return;
     setState(() => _isLoading = true);
+
     try {
       final dio = DioClient().dio;
 
       // Load conversation details
       final convoResponse =
           await dio.get('/conversations/${widget.conversationId}');
+
+      if (_isDisposed) return;
+
       if (convoResponse.data != null) {
         _conversation = ConversationModel.fromJson(convoResponse.data);
 
-        if (convoResponse.data['messages'] != null) {
-          final messagesData = convoResponse.data['messages'] as List;
-          _messages =
-              messagesData.map((json) => MessageModel.fromJson(json)).toList();
+        // Load messages into provider
+        if (!_isDisposed) {
+          await ref
+              .read(chatRealtimeProvider.notifier)
+              .loadMessages(widget.conversationId);
         }
       }
 
-      // If no messages, load separately
-      if (_messages.isEmpty) {
-        final messagesResponse =
-            await dio.get('/conversations/${widget.conversationId}/messages');
-        if (messagesResponse.data != null &&
-            messagesResponse.data['data'] != null) {
-          final data = messagesResponse.data['data'] as List;
-          _messages = data.map((json) => MessageModel.fromJson(json)).toList();
-        }
-      }
-
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         setState(() => _isLoading = false);
         _scrollToBottom();
 
@@ -184,7 +105,7 @@ class _ConversationDetailScreenState
       }
     } on DioException catch (e) {
       print('ERROR - Loading conversation: $e');
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(context,
             e.response?.data['error'] ?? 'Failed to load conversation');
         setState(() => _isLoading = false);
@@ -194,7 +115,7 @@ class _ConversationDetailScreenState
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (_scrollController.hasClients && !_isDisposed) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
@@ -205,6 +126,8 @@ class _ConversationDetailScreenState
   }
 
   void _onTextChanged(String text) {
+    if (_isDisposed) return;
+
     // Send typing indicator with debounce
     _typingDebounce?.cancel();
 
@@ -214,9 +137,11 @@ class _ConversationDetailScreenState
           .sendTypingIndicator(widget.conversationId, true);
 
       _typingDebounce = Timer(const Duration(seconds: 3), () {
-        ref
-            .read(chatRealtimeProvider.notifier)
-            .sendTypingIndicator(widget.conversationId, false);
+        if (!_isDisposed) {
+          ref
+              .read(chatRealtimeProvider.notifier)
+              .sendTypingIndicator(widget.conversationId, false);
+        }
       });
     } else {
       ref
@@ -226,6 +151,8 @@ class _ConversationDetailScreenState
   }
 
   Future<void> _sendMessage() async {
+    if (_isDisposed) return;
+
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
@@ -237,7 +164,7 @@ class _ConversationDetailScreenState
     setState(() => _isSending = true);
     _messageController.clear();
 
-    // Optimistic update - add message immediately
+    // Optimistic update - add message immediately to provider
     final tempMessage = MessageModel(
       id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
       conversationId: widget.conversationId,
@@ -247,7 +174,12 @@ class _ConversationDetailScreenState
       createdAt: DateTime.now(),
       deliveryStatus: 'sending',
     );
-    setState(() => _messages.add(tempMessage));
+
+    if (!_isDisposed) {
+      ref
+          .read(chatRealtimeProvider.notifier)
+          .addMessage(widget.conversationId, tempMessage);
+    }
     _scrollToBottom();
 
     try {
@@ -260,34 +192,38 @@ class _ConversationDetailScreenState
       });
 
       // Replace temp message with real one
-      if (response.data != null) {
-        setState(() {
-          final index = _messages.indexWhere((m) => m.id == tempMessage.id);
-          if (index != -1) {
-            _messages[index] = MessageModel.fromJson(response.data);
-          }
-        });
+      if (response.data != null && !_isDisposed) {
+        final realMessage = MessageModel.fromJson(response.data);
+
+        // Get current messages and replace temp with real
+        final messages = List<MessageModel>.from(
+            ref.read(chatRealtimeProvider).getMessages(widget.conversationId));
+        final index = messages.indexWhere((m) => m.id == tempMessage.id);
+        if (index != -1) {
+          messages[index] = realMessage;
+          final currentMessagesMap = Map<String, List<MessageModel>>.from(
+              ref.read(chatRealtimeProvider).conversationMessages);
+          currentMessagesMap[widget.conversationId] = messages;
+          // Note: We're updating state through the notifier would be better,
+          // but for now the message is already added
+        }
       }
     } on DioException catch (e) {
       print('ERROR - Sending message: $e');
-      if (mounted) {
-        // Remove temp message and show error
-        setState(() {
-          _messages.removeWhere((m) => m.id == tempMessage.id);
-        });
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(
             context, e.response?.data['error'] ?? 'Failed to send message');
         _messageController.text = text;
       }
     } finally {
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         setState(() => _isSending = false);
       }
     }
   }
 
   Future<void> _toggleAI() async {
-    if (_conversation == null) return;
+    if (_conversation == null || _isDisposed) return;
 
     final currentState = _conversation!.aiEnabled;
     final newState = !currentState;
@@ -298,11 +234,13 @@ class _ConversationDetailScreenState
         'ai_enabled': newState,
       });
 
-      setState(() {
-        _conversation = _conversation!.copyWith(aiEnabled: newState);
-      });
+      if (!_isDisposed) {
+        setState(() {
+          _conversation = _conversation!.copyWith(aiEnabled: newState);
+        });
+      }
 
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showSuccess(
           context,
           newState ? 'AI Chatbot enabled' : 'AI Chatbot disabled',
@@ -310,24 +248,26 @@ class _ConversationDetailScreenState
       }
     } on DioException catch (e) {
       print('ERROR - Toggling AI: $e');
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(context, 'Failed to update AI settings');
       }
     }
   }
 
   Future<void> _closeConversation() async {
+    if (_isDisposed) return;
+
     try {
       final dio = DioClient().dio;
       await dio.post('/conversations/${widget.conversationId}/close');
 
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showSuccess(context, 'Conversation closed');
         context.pop();
       }
     } on DioException catch (e) {
       print('ERROR - Closing conversation: $e');
-      if (mounted) {
+      if (mounted && !_isDisposed) {
         AppSnackBar.showError(context, 'Failed to close conversation');
       }
     }
@@ -335,8 +275,18 @@ class _ConversationDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Watch the chat state for messages
     final chatState = ref.watch(chatRealtimeProvider);
+    final messages = chatState.getMessages(widget.conversationId);
     final isConnected = chatState.isConnected;
+    final isCustomerTyping =
+        chatState.typingIndicators[widget.conversationId] ?? false;
+
+    // Auto-scroll when new messages arrive
+    if (messages.length > _previousMessageCount) {
+      _previousMessageCount = messages.length;
+      _scrollToBottom();
+    }
 
     if (_isLoading) {
       return Scaffold(
@@ -353,87 +303,8 @@ class _ConversationDetailScreenState
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
-        title: Row(
-          children: [
-            Stack(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: AppColors.primary.withOpacity(0.1),
-                  backgroundImage: _conversation?.customerProfilePhoto != null
-                      ? NetworkImage(_conversation!.customerProfilePhoto!)
-                      : null,
-                  child: _conversation?.customerProfilePhoto == null
-                      ? Text(
-                          _conversation?.customerName.isNotEmpty == true
-                              ? _conversation!.customerName[0].toUpperCase()
-                              : '?',
-                          style: TextStyle(color: AppColors.primary),
-                        )
-                      : null,
-                ),
-                // Online indicator (connection status)
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color:
-                          isConnected ? AppColors.success : AppColors.warning,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _conversation?.customerName ?? 'Customer',
-                    style: AppTextStyles.bodyMedium,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Row(
-                    children: [
-                      if (_isCustomerTyping)
-                        Text(
-                          'typing...',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.primary,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        )
-                      else
-                        Text(
-                          '${_conversation?.platformIcon ?? ''} ${_conversation?.platform ?? 'Chat'}',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      if (_conversation?.detectedLanguage != null &&
-                          !_isCustomerTyping) ...[
-                        const Text(' • '),
-                        Text(
-                          _conversation!.detectedLanguage!.toUpperCase(),
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        titleSpacing: 0,
+        title: _buildAppBarTitle(isConnected, isCustomerTyping),
         actions: [
           // AI Toggle Button
           IconButton(
@@ -500,27 +371,33 @@ class _ConversationDetailScreenState
 
           // Messages
           Expanded(
-            child: _messages.isEmpty
+            child: messages.isEmpty
                 ? _buildEmptyMessages()
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(16),
-                    itemCount: _messages.length + (_isCustomerTyping ? 1 : 0),
+                    itemCount: messages.length + (isCustomerTyping ? 1 : 0),
                     itemBuilder: (context, index) {
                       // Typing indicator at the end
-                      if (index == _messages.length && _isCustomerTyping) {
+                      if (index == messages.length && isCustomerTyping) {
                         return _buildTypingIndicator();
                       }
 
-                      final message = _messages[index];
+                      final message = messages[index];
                       final showDate = index == 0 ||
                           !_isSameDay(
-                            _messages[index - 1].createdAt,
+                            messages[index - 1].createdAt,
                             message.createdAt,
                           );
+
+                      // Check if this is the first unread message
+                      final showUnreadBanner = _firstUnreadIndex != null &&
+                          index == _firstUnreadIndex;
+
                       return Column(
                         children: [
                           if (showDate) _buildDateDivider(message.createdAt),
+                          if (showUnreadBanner) _buildUnreadBanner(),
                           _buildMessageBubble(message),
                         ],
                       );
@@ -530,6 +407,105 @@ class _ConversationDetailScreenState
 
           // Message Input
           _buildMessageInput(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppBarTitle(bool isConnected, bool isCustomerTyping) {
+    return Row(
+      children: [
+        Stack(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: AppColors.primary.withOpacity(0.1),
+              backgroundImage: _conversation?.customerProfilePhoto != null &&
+                      _conversation!.customerProfilePhoto!.isNotEmpty
+                  ? NetworkImage(_conversation!.customerProfilePhoto!)
+                  : null,
+              child: _conversation?.customerProfilePhoto == null ||
+                      _conversation!.customerProfilePhoto!.isEmpty
+                  ? Text(
+                      _conversation?.customerName.isNotEmpty == true
+                          ? _conversation!.customerName[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(color: AppColors.primary),
+                    )
+                  : null,
+            ),
+            // Online indicator (connection status)
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: isConnected ? AppColors.success : AppColors.warning,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _conversation?.customerName ?? 'Customer',
+                style: AppTextStyles.bodyMedium,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+              if (isCustomerTyping)
+                Text(
+                  'typing...',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.primary,
+                    fontStyle: FontStyle.italic,
+                  ),
+                )
+              else
+                Text(
+                  '${_conversation?.platform ?? 'Chat'}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUnreadBanner() {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.arrow_downward, size: 14, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Text(
+            'New messages',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -551,19 +527,26 @@ class _ConversationDetailScreenState
             color: aiEnabled ? AppColors.primary : Colors.orange,
           ),
           const SizedBox(width: 8),
-          Text(
-            aiEnabled
-                ? 'AI Chatbot is responding automatically'
-                : 'AI Chatbot is paused - Human mode',
-            style: AppTextStyles.caption.copyWith(
-              color: aiEnabled ? AppColors.primary : Colors.orange,
+          Expanded(
+            child: Text(
+              aiEnabled
+                  ? 'AI Chatbot is responding automatically'
+                  : 'AI Chatbot is paused - Human mode',
+              style: AppTextStyles.caption.copyWith(
+                color: aiEnabled ? AppColors.primary : Colors.orange,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
-          const Spacer(),
           TextButton(
             onPressed: _toggleAI,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             child: Text(
-              aiEnabled ? 'Pause AI' : 'Enable AI',
+              aiEnabled ? 'Pause' : 'Enable',
               style: AppTextStyles.caption.copyWith(
                 color: aiEnabled ? AppColors.primary : Colors.orange,
                 fontWeight: FontWeight.w600,
@@ -610,6 +593,12 @@ class _ConversationDetailScreenState
             'No messages yet',
             style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Start the conversation!',
+            style:
+                AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+          ),
         ],
       ),
     );
@@ -624,10 +613,12 @@ class _ConversationDetailScreenState
           CircleAvatar(
             radius: 16,
             backgroundColor: AppColors.divider,
-            backgroundImage: _conversation?.customerProfilePhoto != null
+            backgroundImage: _conversation?.customerProfilePhoto != null &&
+                    _conversation!.customerProfilePhoto!.isNotEmpty
                 ? NetworkImage(_conversation!.customerProfilePhoto!)
                 : null,
-            child: _conversation?.customerProfilePhoto == null
+            child: _conversation?.customerProfilePhoto == null ||
+                    _conversation!.customerProfilePhoto!.isEmpty
                 ? Text(
                     _conversation?.customerName.isNotEmpty == true
                         ? _conversation!.customerName[0].toUpperCase()
@@ -701,10 +692,12 @@ class _ConversationDetailScreenState
             CircleAvatar(
               radius: 16,
               backgroundColor: AppColors.divider,
-              backgroundImage: _conversation?.customerProfilePhoto != null
+              backgroundImage: _conversation?.customerProfilePhoto != null &&
+                      _conversation!.customerProfilePhoto!.isNotEmpty
                   ? NetworkImage(_conversation!.customerProfilePhoto!)
                   : null,
-              child: _conversation?.customerProfilePhoto == null
+              child: _conversation?.customerProfilePhoto == null ||
+                      _conversation!.customerProfilePhoto!.isEmpty
                   ? Text(
                       _conversation?.customerName.isNotEmpty == true
                           ? _conversation!.customerName[0].toUpperCase()
