@@ -1,12 +1,12 @@
 # Digital Artisan API Documentation
 
-**Version:** 2.17.0  
+**Version:** 2.18.0  
 **Base URL:** `http://localhost:8080/api/v1` (Development)  
 **Production URL:** `https://your-domain.com/api/v1`
 
 **🎯 REST API Standard:** This API follows industry-standard REST patterns used by Stripe, GitHub, and Shopify.
 
-> 🚀 **v2.17.0 Highlights:** Production-Ready Redis-Backed WebSocket! Horizontal scaling with Redis Pub/Sub, session persistence, cross-server broadcasting, automatic stale session cleanup. Industry-standard architecture inspired by Slack, Discord, and Socket.IO.
+> 🚀 **v2.18.0 Highlights:** Automatic Webhook Subscription! Connected Facebook Pages now auto-subscribe to receive messages and comments. Manual subscription endpoints for existing pages. Without this, pages won't receive any webhooks!
 
 ---
 
@@ -3372,6 +3372,165 @@ Get all connected social media pages for the current brand.
     { "connection_id": "conn-fb-uuid-2", "ai_enabled": true, "auto_post_enabled": false }
   ]
 }
+```
+
+---
+
+### 9. Webhook Subscription (v2.18.0) 🆕
+
+Facebook Pages must be **subscribed to webhooks** to receive messages and comments. This is done automatically when connecting pages, but you can also manage it manually.
+
+> ⚠️ **IMPORTANT:** Without webhook subscription, your connected pages will NOT receive any messages or comments from customers!
+
+---
+
+#### 9.1 Subscribe Page to Webhooks
+
+Manually subscribe a connected Facebook Page to receive webhooks.
+
+**Endpoint:** `POST /brands/:id/social/pages/:connection_id/subscribe-webhooks`
+
+**Response:** `200 OK`
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "webhook_subscribed": true,
+  "subscribed_fields": ["messages", "feed"],
+  "message": "Page successfully subscribed to webhooks. You should now receive messages and feed events."
+}
+```
+
+**Errors:**
+- `400` - Facebook API error (e.g., invalid token, insufficient permissions)
+- `404` - Connection not found
+
+---
+
+#### 9.2 Get Webhook Subscription Status
+
+Check if a connected page is subscribed to webhooks.
+
+**Endpoint:** `GET /brands/:id/social/pages/:connection_id/webhook-status`
+
+**Response:** `200 OK`
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "is_subscribed": true,
+  "subscribed_fields": ["messages", "feed"],
+  "subscribed_apps": [
+    {
+      "id": "1367742898343617",
+      "name": "lailaolink-autobrand (Test)",
+      "subscribed_fields": ["messages", "feed"]
+    }
+  ],
+  "current_app_id": "1367742898343617"
+}
+```
+
+**Not Subscribed Example:**
+```json
+{
+  "connection_id": "conn-fb-uuid-1",
+  "page_id": "667910949745335",
+  "page_name": "GlowAuar",
+  "is_subscribed": false,
+  "subscribed_fields": [],
+  "subscribed_apps": [],
+  "current_app_id": "1367742898343617"
+}
+```
+
+---
+
+#### 9.3 Subscribe All Pages to Webhooks
+
+Subscribe all connected Facebook Pages for a brand to webhooks in one request. Useful for fixing pages connected before webhook subscription was implemented.
+
+**Endpoint:** `POST /brands/:id/social/subscribe-all-webhooks`
+
+**Response:** `200 OK`
+```json
+{
+  "total_pages": 3,
+  "success_count": 3,
+  "failure_count": 0,
+  "results": [
+    {
+      "page_id": "667910949745335",
+      "page_name": "GlowAuar",
+      "success": true,
+      "subscribed_fields": ["messages", "feed"]
+    },
+    {
+      "page_id": "705965905928059",
+      "page_name": "GlowAura Extra Skin",
+      "success": true,
+      "subscribed_fields": ["messages", "feed"]
+    },
+    {
+      "page_id": "123456789012345",
+      "page_name": "Another Page",
+      "success": true,
+      "subscribed_fields": ["messages", "feed"]
+    }
+  ],
+  "message": "Subscribed 3 of 3 pages to webhooks"
+}
+```
+
+**Partial Failure Example:**
+```json
+{
+  "total_pages": 3,
+  "success_count": 2,
+  "failure_count": 1,
+  "results": [
+    { "page_id": "667910949745335", "page_name": "GlowAuar", "success": true },
+    { "page_id": "705965905928059", "page_name": "GlowAura Extra Skin", "success": false, "error": "Token expired" },
+    { "page_id": "123456789012345", "page_name": "Another Page", "success": true }
+  ],
+  "message": "Subscribed 2 of 3 pages to webhooks"
+}
+```
+
+---
+
+#### Webhook Subscription Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                 HOW WEBHOOKS WORK                                │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. User connects Facebook Page → Token stored in DB             │
+│                                                                  │
+│  2. API calls: POST /{page-id}/subscribed_apps                   │
+│     → Tells Facebook: "Send webhooks for this page to my app"    │
+│                                                                  │
+│  3. Customer sends message/comment on Facebook Page              │
+│                                                                  │
+│  4. Facebook sends POST to your webhook URL:                     │
+│     POST /api/v1/webhooks/facebook                               │
+│                                                                  │
+│  5. Your server processes the webhook → AI replies               │
+│                                                                  │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**Without subscription (broken):**
+```
+Customer Message → Facebook → ❌ Nothing happens (webhooks not configured)
+```
+
+**With subscription (working):**
+```
+Customer Message → Facebook → ✅ POST /webhooks/facebook → AI Reply → Customer
 ```
 
 ---
@@ -8213,7 +8372,33 @@ GET /content-plans/:id → 200 OK
 
 ---
 
-### ✨ Version 2.17.0 - Production-Ready Redis WebSocket 🆕
+### ✨ Version 2.18.0 - Automatic Webhook Subscription 🆕
+
+**🔔 CRITICAL FIX FOR FACEBOOK WEBHOOKS:**
+
+This release fixes the critical issue where connected Facebook Pages would not receive any webhook events (messages, comments). Pages must be subscribed to your app's webhooks via the Facebook Graph API.
+
+📡 **Automatic Subscription:**
+- Pages are now automatically subscribed to webhooks when connected via `POST /brands/:id/social/connect-pages`
+- Pages are re-subscribed when reconnected via `POST /brands/:id/social/pages/:connection_id/reconnect`
+- Subscribes to `messages` and `feed` fields for full coverage
+
+🔧 **Manual Subscription Endpoints:**
+- `POST /brands/:id/social/pages/:connection_id/subscribe-webhooks` - Subscribe single page
+- `GET /brands/:id/social/pages/:connection_id/webhook-status` - Check subscription status
+- `POST /brands/:id/social/subscribe-all-webhooks` - Subscribe all pages (batch)
+
+🐛 **Bug Fix:**
+- **CRITICAL:** Pages connected before this version will NOT receive webhooks!
+- Use `POST /brands/:id/social/subscribe-all-webhooks` to fix existing pages
+
+📝 **API Response Updates:**
+- `POST /reconnect` now returns `webhook_subscribed: true/false`
+- Detailed logging for webhook subscription success/failure
+
+---
+
+### ✨ Version 2.17.0 - Production-Ready Redis WebSocket
 
 **🚀 MAJOR INFRASTRUCTURE UPGRADE:**
 
@@ -8384,6 +8569,27 @@ ws:pubsub:all                  → Global broadcast channel
 
 ---
 
+## WebSocket Real-Time API
+
+For comprehensive WebSocket documentation, see **[websocket_api_doc.md](websocket_api_doc.md)**.
+
+### Quick Reference
+
+| Event | Direction | Description |
+|-------|-----------|-------------|
+| `new_message` | Server → Client | New Messenger chat message |
+| `new_comment` | Server → Client | New Facebook comment |
+| `new_order` | Server → Client | Order created (auto or manual) |
+| `order_update` | Server → Client | Order status changed |
+| `ai_response` | Server → Client | AI generated a reply |
+| `typing` | Server → Client | Customer typing indicator |
+| `unread_count_update` | Server → Client | Unread counts changed |
+| `ping` / `pong` | Bidirectional | Keep-alive heartbeat |
+| `subscribe` | Client → Server | Subscribe to brand events |
+| `mark_read` | Client → Server | Mark messages as read |
+
+---
+
 ## Support
 
 **Documentation:** https://docs.yourapp.com  
@@ -8392,7 +8598,23 @@ ws:pubsub:all                  → Global broadcast channel
 
 ---
 
-**Last Updated:** 2025-12-07  
-**Version:** 2.17.0 - Production-Ready Redis WebSocket  
-**Follows:** Stripe, GitHub, Shopify patterns  
-**NEW:** 🚀 Redis-backed WebSocket for horizontal scaling! Cross-server broadcasting, session persistence, auto-cleanup.
+**Last Updated:** 2025-01-08  
+**Version:** 2.19.0 - Enhanced WebSocket Real-Time Events  
+**Follows:** Stripe, GitHub, Shopify patterns
+
+### What's New in v2.19.0
+
+🚀 **Enhanced WebSocket Events:**
+- `new_comment` now includes `conversation_id`, `message_id`, `customer_avatar`
+- `new_message` now includes `message_id`, `platform_message_id`
+- Renamed `comment` → `message` in `new_comment` (matches Facebook's format)
+- Added `sender` field to identify message source
+
+📱 **Chat List Improvements:**
+- `GET /brands/:id/conversations` now includes `latest_message` preview
+- Shows truncated content, sender, type, and read status
+
+⚡ **Performance:**
+- Pre-generated UUIDs for instant message delivery
+- Messages broadcast immediately, then saved to DB
+- Consistent IDs between WebSocket events and database

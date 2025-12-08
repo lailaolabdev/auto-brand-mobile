@@ -92,8 +92,21 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
 
   /// Initialize the notifier
   Future<void> _init() async {
+    print('ChatRealtimeNotifier: 🚀 Initializing...');
+
     // Subscribe to WebSocket events
-    _eventSubscription = _wsService.events.listen(_handleEvent);
+    // The stream is always available because ChatWebSocketService creates it in constructor
+    _eventSubscription = _wsService.events.listen(
+      _handleEvent,
+      onError: (error) {
+        print('ChatRealtimeNotifier: ❌ Stream error - $error');
+      },
+      onDone: () {
+        print('ChatRealtimeNotifier: ℹ️ Stream closed');
+      },
+    );
+
+    print('ChatRealtimeNotifier: ✅ Subscribed to WebSocket event stream');
 
     // Load initial data
     await loadUnreadSummary();
@@ -104,9 +117,15 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
 
   /// Handle incoming WebSocket event
   void _handleEvent(ChatEvent event) {
-    if (!_isActive) return; // Don't process if disposed
+    if (!_isActive) {
+      print(
+          'ChatRealtimeNotifier: ⚠️ Ignoring event (disposed) - ${event.type}');
+      return;
+    }
 
-    print('ChatRealtimeNotifier: Received event - ${event.type}');
+    print('ChatRealtimeNotifier: ════════════════════════════════════════════');
+    print('ChatRealtimeNotifier: 📨 RECEIVED EVENT: ${event.type}');
+    print('ChatRealtimeNotifier:   Event class: ${event.runtimeType}');
 
     if (event is NewMessageEvent) {
       _handleNewMessage(event);

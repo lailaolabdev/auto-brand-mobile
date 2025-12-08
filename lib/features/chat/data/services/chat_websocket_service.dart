@@ -28,22 +28,30 @@ enum WebSocketConnectionState {
 }
 
 /// WebSocket service for real-time chat updates
+///
+/// This service manages WebSocket connections and provides a stream of chat events.
+/// The event stream is created immediately in the constructor (not lazily) to ensure
+/// listeners can subscribe before the connection is established.
 class ChatWebSocketService {
   WebSocketChannel? _channel;
-  StreamController<ChatEvent>? _eventController;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
   final SecureStorage _storage = SecureStorage();
+
+  /// Event stream controller - created immediately in constructor
+  /// This is a broadcast stream to allow multiple listeners (industry standard pattern)
+  final StreamController<ChatEvent> _eventController =
+      StreamController<ChatEvent>.broadcast();
 
   WebSocketConnectionState _connectionState =
       WebSocketConnectionState.disconnected;
   int _reconnectAttempts = 0;
   DateTime? _lastPingAt;
   bool _isRefreshingToken = false;
+  bool _isDisposed = false;
 
-  /// Stream of chat events
-  Stream<ChatEvent> get events =>
-      _eventController?.stream ?? const Stream.empty();
+  /// Stream of chat events - always available, never null
+  Stream<ChatEvent> get events => _eventController.stream;
 
   /// Current connection state
   WebSocketConnectionState get connectionState => _connectionState;
@@ -52,8 +60,19 @@ class ChatWebSocketService {
   bool get isConnected =>
       _connectionState == WebSocketConnectionState.connected;
 
+  /// Constructor - logs initialization for debugging
+  ChatWebSocketService() {
+    print(
+        'WebSocket: 🚀 Service initialized - event stream ready for listeners');
+  }
+
   /// Connect to WebSocket server using FRESH token from storage
   Future<void> connect([String? providedToken]) async {
+    if (_isDisposed) {
+      print('WebSocket: ⚠️ Service is disposed, cannot connect');
+      return;
+    }
+
     if (_connectionState == WebSocketConnectionState.connecting ||
         _connectionState == WebSocketConnectionState.connected) {
       print('WebSocket: Already connected or connecting');
@@ -61,7 +80,7 @@ class ChatWebSocketService {
     }
 
     _connectionState = WebSocketConnectionState.connecting;
-    _eventController ??= StreamController<ChatEvent>.broadcast();
+    print('WebSocket: 🔄 Connecting...');
 
     // ALWAYS get fresh token from storage (not cached)
     final accessToken = providedToken ?? await _storage.getAccessToken();
@@ -117,7 +136,7 @@ class ChatWebSocketService {
       // Start ping timer
       _startPingTimer();
 
-      print('WebSocket: Connected successfully');
+      print('WebSocket: ✅ Connected successfully');
     } catch (e) {
       print('WebSocket: Connection error - $e');
       _connectionState = WebSocketConnectionState.error;
@@ -207,6 +226,8 @@ class ChatWebSocketService {
 
   /// Handle incoming message
   void _handleMessage(dynamic data) {
+    if (_isDisposed) return;
+
     try {
       final jsonData = jsonDecode(data as String) as Map<String, dynamic>;
       final eventType = jsonData['type'] as String?;
@@ -238,10 +259,16 @@ class ChatWebSocketService {
       }
 
       final event = ChatEvent.fromJson(jsonData);
-      _eventController?.add(event);
 
-      // Log successful event emission
-      print('WebSocket: ✅ Event emitted to stream: ${event.runtimeType}');
+      // Emit to stream - this will notify all listeners (ChatRealtimeNotifier)
+      if (!_eventController.isClosed) {
+        _eventController.add(event);
+        print('WebSocket: ✅ Event emitted to stream: ${event.runtimeType}');
+        print(
+            'WebSocket: 📢 Stream has listeners: ${_eventController.hasListener}');
+      } else {
+        print('WebSocket: ⚠️ Cannot emit - stream controller is closed');
+      }
 
       // Handle pong for keep-alive logging
       if (event is PongEvent) {
@@ -271,8 +298,10 @@ class ChatWebSocketService {
     }
 
     // For other errors, emit to stream
-    final event = ChatEvent.fromJson(jsonData);
-    _eventController?.add(event);
+    if (!_eventController.isClosed) {
+      final event = ChatEvent.fromJson(jsonData);
+      _eventController.add(event);
+    }
   }
 
   /// Handle token expired error - refresh and reconnect
@@ -296,13 +325,15 @@ class ChatWebSocketService {
       print('WebSocket: Token refresh failed, cannot reconnect');
       _connectionState = WebSocketConnectionState.error;
       // Emit error event so UI can handle it (e.g., redirect to login)
-      _eventController?.add(ErrorEvent(
-        type: 'error',
-        timestamp: DateTime.now(),
-        brandId: '',
-        code: 'AUTH_FAILED',
-        message: 'Session expired. Please login again.',
-      ));
+      if (!_eventController.isClosed) {
+        _eventController.add(ErrorEvent(
+          type: 'error',
+          timestamp: DateTime.now(),
+          brandId: '',
+          code: 'AUTH_FAILED',
+          message: 'Session expired. Please login again.',
+        ));
+      }
     }
   }
 
@@ -323,6 +354,8 @@ class ChatWebSocketService {
 
   /// Schedule reconnection with exponential backoff
   void _scheduleReconnect() {
+    if (_isDisposed) return;
+
     if (_reconnectAttempts >= WebSocketConfig.maxReconnectAttempts) {
       print('WebSocket: Max reconnect attempts reached');
       _connectionState = WebSocketConnectionState.error;
@@ -424,21 +457,24 @@ class ChatWebSocketService {
     }
   }
 
-  /// Disconnect from WebSocket
+  /// Disconnect from WebSocket (keeps event stream open for reconnection)
   void disconnect() {
     print('WebSocket: Disconnecting...');
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
     _channel?.sink.close();
-    _eventController?.close();
-    _eventController = null;
+    _channel = null;
     _connectionState = WebSocketConnectionState.disconnected;
     _reconnectAttempts = 0;
+    // NOTE: We do NOT close _eventController here - it stays open for reconnection
   }
 
-  /// Dispose resources
+  /// Dispose resources completely (closes event stream)
   void dispose() {
+    print('WebSocket: 🗑️ Disposing service completely');
+    _isDisposed = true;
     disconnect();
+    _eventController.close();
   }
 }
 

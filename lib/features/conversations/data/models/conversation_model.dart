@@ -56,6 +56,17 @@ class ConversationModel {
         _lastMessageContent = lastMessageContent;
 
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
+    // Handle latest_message - can be nested object or simple string
+    String? lastMsgContent;
+    if (json['latest_message'] != null && json['latest_message'] is Map) {
+      // New format: nested object with content field
+      lastMsgContent = json['latest_message']['content'] as String?;
+    } else {
+      // Legacy format: simple string fields
+      lastMsgContent = json['last_message_content'] as String? ??
+          json['last_message'] as String?;
+    }
+
     return ConversationModel(
       id: json['id'] as String,
       brandId: json['brand_id'] as String? ?? '',
@@ -84,8 +95,7 @@ class ConversationModel {
           : DateTime.now(),
       unreadCount: json['unread_count'] as int? ?? 0,
       aiEnabled: json['ai_enabled'] as bool? ?? true,
-      lastMessageContent: json['last_message_content'] as String? ??
-          json['last_message'] as String?,
+      lastMessageContent: lastMsgContent,
     );
   }
 
