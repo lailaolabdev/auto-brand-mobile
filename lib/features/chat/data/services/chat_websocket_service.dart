@@ -489,104 +489,15 @@ final chatWebSocketServiceProvider = Provider<ChatWebSocketService>((ref) {
   return service;
 });
 
-/// Provider for WebSocket connection state
-final webSocketConnectionStateProvider =
-    StateProvider<WebSocketConnectionState>((ref) {
-  return WebSocketConnectionState.disconnected;
-});
-
-/// Provider to initialize WebSocket connection
-final initWebSocketProvider = FutureProvider.autoDispose<void>((ref) async {
-  final wsService = ref.read(chatWebSocketServiceProvider);
-  // connect() will get fresh token from storage automatically
-  await wsService.connect();
-
-  // Update connection state
-  ref.read(webSocketConnectionStateProvider.notifier).state =
-      wsService.connectionState;
-});
-
-/// Stream provider for chat events
-final chatEventsStreamProvider = StreamProvider<ChatEvent>((ref) {
-  final wsService = ref.watch(chatWebSocketServiceProvider);
-  return wsService.events;
-});
-
-/// Provider for unread count state
-class UnreadCountState {
-  final int totalUnread;
-  final int conversationsWithUnread;
-  final Map<String, int> byPlatform;
-
-  const UnreadCountState({
-    this.totalUnread = 0,
-    this.conversationsWithUnread = 0,
-    this.byPlatform = const {},
-  });
-
-  UnreadCountState copyWith({
-    int? totalUnread,
-    int? conversationsWithUnread,
-    Map<String, int>? byPlatform,
-  }) {
-    return UnreadCountState(
-      totalUnread: totalUnread ?? this.totalUnread,
-      conversationsWithUnread:
-          conversationsWithUnread ?? this.conversationsWithUnread,
-      byPlatform: byPlatform ?? this.byPlatform,
-    );
-  }
-}
-
-/// StateNotifier for unread counts
-class UnreadCountNotifier extends StateNotifier<UnreadCountState> {
-  UnreadCountNotifier() : super(const UnreadCountState());
-
-  void updateFromEvent(UnreadCountUpdateEvent event) {
-    state = UnreadCountState(
-      totalUnread: event.totalUnread,
-      conversationsWithUnread: event.conversationsWithUnread,
-      byPlatform: event.byPlatform,
-    );
-  }
-
-  void updateFromSummary(Map<String, dynamic> summary) {
-    final byPlatformRaw = summary['by_platform'] as Map<String, dynamic>? ?? {};
-    final byPlatform = byPlatformRaw.map(
-      (key, value) => MapEntry(key, (value as num?)?.toInt() ?? 0),
-    );
-
-    state = UnreadCountState(
-      totalUnread: summary['total_unread'] as int? ?? 0,
-      conversationsWithUnread:
-          summary['conversations_with_unread'] as int? ?? 0,
-      byPlatform: byPlatform,
-    );
-  }
-
-  void decrementUnread(int count) {
-    if (state.totalUnread > 0) {
-      state = state.copyWith(
-        totalUnread: (state.totalUnread - count).clamp(0, state.totalUnread),
-      );
-    }
-  }
-
-  void incrementUnread() {
-    state = state.copyWith(
-      totalUnread: state.totalUnread + 1,
-    );
-  }
-}
-
-/// Provider for unread count
-final unreadCountProvider =
-    StateNotifierProvider<UnreadCountNotifier, UnreadCountState>((ref) {
-  return UnreadCountNotifier();
-});
-
-/// Provider for typing indicators (conversationId -> isTyping)
-final typingIndicatorsProvider = StateProvider<Map<String, bool>>((ref) => {});
-
-/// Provider for read receipts (messageId -> isRead)
-final readReceiptsProvider = StateProvider<Map<String, bool>>((ref) => {});
+// ============================================================
+// NOTE: All chat state management is centralized in:
+// lib/features/chat/data/providers/chat_realtime_provider.dart
+//
+// Use these providers for UI:
+// - chatRealtimeProvider (main state notifier)
+// - totalUnreadProvider (unread badge count)
+// - isChatConnectedProvider (connection status)
+// - conversationsListProvider (conversation list)
+// - typingIndicatorsProvider (typing status)
+// - conversationMessagesProvider (messages per conversation)
+// ============================================================

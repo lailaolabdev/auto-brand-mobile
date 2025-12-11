@@ -25,15 +25,11 @@ class ConversationDetailScreen extends ConsumerStatefulWidget {
 class _ConversationDetailScreenState
     extends ConsumerState<ConversationDetailScreen> {
   bool _isLoading = true;
-  bool _isDisposed = false;
   ConversationModel? _conversation;
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isSending = false;
   Timer? _typingDebounce;
-
-  // Track the first unread message index
-  int? _firstUnreadIndex;
   int _previousMessageCount = 0;
 
   @override
@@ -43,7 +39,7 @@ class _ConversationDetailScreenState
 
     // Tell provider we're viewing this conversation
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_isDisposed) {
+      if (mounted) {
         ref
             .read(chatRealtimeProvider.notifier)
             .setCurrentConversation(widget.conversationId);
@@ -53,45 +49,46 @@ class _ConversationDetailScreenState
 
   @override
   void dispose() {
-    _isDisposed = true;
     _messageController.dispose();
     _scrollController.dispose();
     _typingDebounce?.cancel();
 
     // Tell provider we're no longer viewing this conversation
-    ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
-
-    // Unsubscribe from this conversation
-    ref.read(chatWebSocketServiceProvider).unsubscribe([widget.conversationId]);
+    // Use try-catch in case provider is already disposed
+    try {
+      ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
+      ref
+          .read(chatWebSocketServiceProvider)
+          .unsubscribe([widget.conversationId]);
+    } catch (e) {
+      // Provider might already be disposed during app shutdown
+      print('ConversationDetailScreen: Cleanup skipped (provider disposed)');
+    }
 
     super.dispose();
   }
 
   Future<void> _loadConversation() async {
-    if (_isDisposed) return;
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
       final dio = DioClient().dio;
-
-      // Load conversation details
       final convoResponse =
           await dio.get('/conversations/${widget.conversationId}');
 
-      if (_isDisposed) return;
+      if (!mounted) return;
 
       if (convoResponse.data != null) {
         _conversation = ConversationModel.fromJson(convoResponse.data);
 
         // Load messages into provider
-        if (!_isDisposed) {
-          await ref
-              .read(chatRealtimeProvider.notifier)
-              .loadMessages(widget.conversationId);
-        }
+        await ref
+            .read(chatRealtimeProvider.notifier)
+            .loadMessages(widget.conversationId);
       }
 
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         setState(() => _isLoading = false);
         _scrollToBottom();
 
@@ -105,7 +102,7 @@ class _ConversationDetailScreenState
       }
     } on DioException catch (e) {
       print('ERROR - Loading conversation: $e');
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         AppSnackBar.showError(context,
             e.response?.data['error'] ?? 'Failed to load conversation');
         setState(() => _isLoading = false);
@@ -115,7 +112,7 @@ class _ConversationDetailScreenState
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients && !_isDisposed) {
+      if (_scrollController.hasClients && mounted) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
@@ -126,9 +123,8 @@ class _ConversationDetailScreenState
   }
 
   void _onTextChanged(String text) {
-    if (_isDisposed) return;
+    if (!mounted) return;
 
-    // Send typing indicator with debounce
     _typingDebounce?.cancel();
 
     if (text.isNotEmpty) {
@@ -137,7 +133,7 @@ class _ConversationDetailScreenState
           .sendTypingIndicator(widget.conversationId, true);
 
       _typingDebounce = Timer(const Duration(seconds: 3), () {
-        if (!_isDisposed) {
+        if (mounted) {
           ref
               .read(chatRealtimeProvider.notifier)
               .sendTypingIndicator(widget.conversationId, false);
@@ -151,12 +147,11 @@ class _ConversationDetailScreenState
   }
 
   Future<void> _sendMessage() async {
-    if (_isDisposed) return;
+    if (!mounted) return;
 
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
-    // Stop typing indicator
     ref
         .read(chatRealtimeProvider.notifier)
         .sendTypingIndicator(widget.conversationId, false);
@@ -164,7 +159,7 @@ class _ConversationDetailScreenState
     setState(() => _isSending = true);
     _messageController.clear();
 
-    // Optimistic update - add message immediately to provider
+    // Optimistic update
     final tempMessage = MessageModel(
       id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
       conversationId: widget.conversationId,
@@ -175,55 +170,34 @@ class _ConversationDetailScreenState
       deliveryStatus: 'sending',
     );
 
-    if (!_isDisposed) {
-      ref
-          .read(chatRealtimeProvider.notifier)
-          .addMessage(widget.conversationId, tempMessage);
-    }
+    ref
+        .read(chatRealtimeProvider.notifier)
+        .addMessage(widget.conversationId, tempMessage);
     _scrollToBottom();
 
     try {
       final dio = DioClient().dio;
-      final response = await dio
-          .post('/conversations/${widget.conversationId}/messages', data: {
+      await dio.post('/conversations/${widget.conversationId}/messages', data: {
         'content': text,
         'sender': 'human',
         'type': 'text',
       });
-
-      // Replace temp message with real one
-      if (response.data != null && !_isDisposed) {
-        final realMessage = MessageModel.fromJson(response.data);
-
-        // Get current messages and replace temp with real
-        final messages = List<MessageModel>.from(
-            ref.read(chatRealtimeProvider).getMessages(widget.conversationId));
-        final index = messages.indexWhere((m) => m.id == tempMessage.id);
-        if (index != -1) {
-          messages[index] = realMessage;
-          final currentMessagesMap = Map<String, List<MessageModel>>.from(
-              ref.read(chatRealtimeProvider).conversationMessages);
-          currentMessagesMap[widget.conversationId] = messages;
-          // Note: We're updating state through the notifier would be better,
-          // but for now the message is already added
-        }
-      }
     } on DioException catch (e) {
       print('ERROR - Sending message: $e');
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         AppSnackBar.showError(
             context, e.response?.data['error'] ?? 'Failed to send message');
         _messageController.text = text;
       }
     } finally {
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         setState(() => _isSending = false);
       }
     }
   }
 
   Future<void> _toggleAI() async {
-    if (_conversation == null || _isDisposed) return;
+    if (_conversation == null || !mounted) return;
 
     final currentState = _conversation!.aiEnabled;
     final newState = !currentState;
@@ -234,13 +208,10 @@ class _ConversationDetailScreenState
         'ai_enabled': newState,
       });
 
-      if (!_isDisposed) {
+      if (mounted) {
         setState(() {
           _conversation = _conversation!.copyWith(aiEnabled: newState);
         });
-      }
-
-      if (mounted && !_isDisposed) {
         AppSnackBar.showSuccess(
           context,
           newState ? 'AI Chatbot enabled' : 'AI Chatbot disabled',
@@ -248,26 +219,26 @@ class _ConversationDetailScreenState
       }
     } on DioException catch (e) {
       print('ERROR - Toggling AI: $e');
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         AppSnackBar.showError(context, 'Failed to update AI settings');
       }
     }
   }
 
   Future<void> _closeConversation() async {
-    if (_isDisposed) return;
+    if (!mounted) return;
 
     try {
       final dio = DioClient().dio;
       await dio.post('/conversations/${widget.conversationId}/close');
 
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         AppSnackBar.showSuccess(context, 'Conversation closed');
         context.pop();
       }
     } on DioException catch (e) {
       print('ERROR - Closing conversation: $e');
-      if (mounted && !_isDisposed) {
+      if (mounted) {
         AppSnackBar.showError(context, 'Failed to close conversation');
       }
     }
@@ -275,12 +246,11 @@ class _ConversationDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    // Watch the chat state for messages
-    final chatState = ref.watch(chatRealtimeProvider);
-    final messages = chatState.getMessages(widget.conversationId);
-    final isConnected = chatState.isConnected;
-    final isCustomerTyping =
-        chatState.typingIndicators[widget.conversationId] ?? false;
+    // Use FOCUSED providers - only watch what this screen needs
+    final messages =
+        ref.watch(conversationMessagesProvider(widget.conversationId));
+    final isConnected = ref.watch(isChatConnectedProvider);
+    final isCustomerTyping = ref.watch(isTypingProvider(widget.conversationId));
 
     // Auto-scroll when new messages arrive
     if (messages.length > _previousMessageCount) {
@@ -306,7 +276,6 @@ class _ConversationDetailScreenState
         titleSpacing: 0,
         title: _buildAppBarTitle(isConnected, isCustomerTyping),
         actions: [
-          // AI Toggle Button
           IconButton(
             icon: Icon(
               _conversation?.aiEnabled == true
@@ -321,12 +290,8 @@ class _ConversationDetailScreenState
                 : 'AI Chatbot OFF',
             onPressed: _toggleAI,
           ),
-          // More options
           PopupMenuButton<String>(
-            icon: Icon(
-              Icons.more_vert,
-              color: AppColors.textPrimary,
-            ),
+            icon: Icon(Icons.more_vert, color: AppColors.textPrimary),
             onSelected: (value) {
               if (value == 'order' && _conversation?.orderId != null) {
                 context.push('/order/${_conversation!.orderId}');
@@ -363,13 +328,8 @@ class _ConversationDetailScreenState
       ),
       body: Column(
         children: [
-          // AI Status Banner
           _buildAIStatusBanner(),
-
-          // Order Banner
           if (_conversation?.orderId != null) _buildOrderBanner(),
-
-          // Messages
           Expanded(
             child: messages.isEmpty
                 ? _buildEmptyMessages()
@@ -378,7 +338,6 @@ class _ConversationDetailScreenState
                     padding: const EdgeInsets.all(16),
                     itemCount: messages.length + (isCustomerTyping ? 1 : 0),
                     itemBuilder: (context, index) {
-                      // Typing indicator at the end
                       if (index == messages.length && isCustomerTyping) {
                         return _buildTypingIndicator();
                       }
@@ -390,22 +349,15 @@ class _ConversationDetailScreenState
                             message.createdAt,
                           );
 
-                      // Check if this is the first unread message
-                      final showUnreadBanner = _firstUnreadIndex != null &&
-                          index == _firstUnreadIndex;
-
                       return Column(
                         children: [
                           if (showDate) _buildDateDivider(message.createdAt),
-                          if (showUnreadBanner) _buildUnreadBanner(),
                           _buildMessageBubble(message),
                         ],
                       );
                     },
                   ),
           ),
-
-          // Message Input
           _buildMessageInput(),
         ],
       ),
@@ -434,7 +386,6 @@ class _ConversationDetailScreenState
                     )
                   : null,
             ),
-            // Online indicator (connection status)
             Positioned(
               bottom: 0,
               right: 0,
@@ -472,9 +423,8 @@ class _ConversationDetailScreenState
               else
                 Text(
                   '${_conversation?.platform ?? 'Chat'}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+                  style: AppTextStyles.caption
+                      .copyWith(color: AppColors.textSecondary),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                 ),
@@ -482,32 +432,6 @@ class _ConversationDetailScreenState
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildUnreadBanner() {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.arrow_downward, size: 14, color: AppColors.primary),
-          const SizedBox(width: 8),
-          Text(
-            'New messages',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -666,9 +590,8 @@ class _ConversationDetailScreenState
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               _formatDate(date),
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textSecondary,
-              ),
+              style: AppTextStyles.caption
+                  .copyWith(color: AppColors.textSecondary),
             ),
           ),
           const Expanded(child: Divider()),
@@ -737,7 +660,6 @@ class _ConversationDetailScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Sender label
                     if (!isFromCustomer)
                       Row(
                         mainAxisSize: MainAxisSize.min,
@@ -763,8 +685,6 @@ class _ConversationDetailScreenState
                         ],
                       ),
                     if (!isFromCustomer) const SizedBox(height: 4),
-
-                    // Message content
                     Text(
                       message.content,
                       style: AppTextStyles.body.copyWith(
@@ -774,8 +694,6 @@ class _ConversationDetailScreenState
                       ),
                     ),
                     const SizedBox(height: 4),
-
-                    // Message metadata with read receipt
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -788,7 +706,6 @@ class _ConversationDetailScreenState
                             fontSize: 10,
                           ),
                         ),
-                        // Delivery status / Read receipt
                         if (!isFromCustomer) ...[
                           const SizedBox(width: 4),
                           Icon(

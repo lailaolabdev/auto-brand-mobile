@@ -351,8 +351,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     _wsInitialized = true;
 
     print('MainScaffold: Initializing WebSocket...');
+    // connect() will trigger _init() which automatically loads unread summary
+    // No need to call loadUnreadSummary() separately - it's done in ChatRealtimeNotifier._init()
     await ref.read(chatRealtimeProvider.notifier).connect();
-    await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
   }
 
   void _onTap(int index) {

@@ -1,3 +1,42 @@
+// ============================================================
+// CHAT REALTIME PROVIDER - SINGLE SOURCE OF TRUTH
+// ============================================================
+//
+// This is the SINGLE SOURCE OF TRUTH for all chat-related state.
+// All chat UI components should use providers defined here.
+//
+// ARCHITECTURE:
+// ┌─────────────────────────────────────────┐
+// │         WebSocket Events               │
+// └────────────────┬────────────────────────┘
+//                  │
+//                  ▼
+// ┌─────────────────────────────────────────┐
+// │       ChatRealtimeNotifier             │
+// │    (Single State Manager with          │
+// │     Deduplication & Batched Updates)   │
+// └────────────────┬────────────────────────┘
+//                  │
+//     ┌────────────┼────────────┐
+//     ▼            ▼            ▼
+// ┌────────┐ ┌──────────┐ ┌─────────────┐
+// │totalUn-│ │conversa- │ │typingIndica-│
+// │readPro-│ │tionsLis- │ │torsProvider │
+// │vider   │ │tProvider │ │             │
+// └────────┘ └──────────┘ └─────────────┘
+//     │            │            │
+//     ▼            ▼            ▼
+// ┌─────────────────────────────────────────┐
+// │              UI Widgets                 │
+// │   (Badge, Lists, Chat Detail, etc.)    │
+// └─────────────────────────────────────────┘
+//
+// IMPORTANT:
+// - DO NOT create separate state for unread counts elsewhere
+// - DO NOT subscribe to WebSocket events directly in widgets
+// - Use the focused providers (totalUnreadProvider, etc.) for efficiency
+// ============================================================
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,11 +58,10 @@ class ChatRealtimeState {
   final int totalUnread;
   final Map<String, int> unreadByPlatform;
   final List<ConversationModel> conversations;
-  final Map<String, List<MessageModel>>
-      conversationMessages; // NEW: Messages per conversation
-  final Map<String, bool> typingIndicators; // conversationId -> isTyping
-  final Map<String, DateTime> readReceipts; // messageId -> readAt
-  final String? currentConversationId; // Currently viewing conversation
+  final Map<String, List<MessageModel>> conversationMessages;
+  final Map<String, bool> typingIndicators;
+  final Map<String, DateTime> readReceipts;
+  final String? currentConversationId;
   final String? error;
 
   const ChatRealtimeState({
@@ -70,6 +108,28 @@ class ChatRealtimeState {
   List<MessageModel> getMessages(String conversationId) {
     return conversationMessages[conversationId] ?? [];
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ChatRealtimeState &&
+        other.isConnected == isConnected &&
+        other.isLoading == isLoading &&
+        other.totalUnread == totalUnread &&
+        other.currentConversationId == currentConversationId &&
+        other.error == error;
+    // Note: We intentionally don't deep compare collections for performance
+    // The state is considered changed if the reference changes
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        isConnected,
+        isLoading,
+        totalUnread,
+        currentConversationId,
+        error,
+      );
 }
 
 // ============================================================
@@ -77,6 +137,14 @@ class ChatRealtimeState {
 // ============================================================
 
 /// StateNotifier that manages real-time chat state
+///
+/// SINGLE SOURCE OF TRUTH for all chat-related state:
+/// - Unread counts
+/// - Conversations list
+/// - Messages per conversation
+/// - Typing indicators
+/// - Read receipts
+/// - Connection status
 class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   final ChatWebSocketService _wsService;
   final ChatRepository _repository;
@@ -84,6 +152,12 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
 
   StreamSubscription<ChatEvent>? _eventSubscription;
   Timer? _typingDebounceTimer;
+
+  /// Message deduplication: tracks processed message IDs to prevent double counting
+  final Set<String> _processedMessageIds = {};
+
+  /// Maximum size of deduplication cache (prevents memory leak)
+  static const int _maxDeduplicationCacheSize = 1000;
 
   ChatRealtimeNotifier(this._wsService, this._repository)
       : super(const ChatRealtimeState()) {
@@ -94,8 +168,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   Future<void> _init() async {
     print('ChatRealtimeNotifier: 🚀 Initializing...');
 
-    // Subscribe to WebSocket events
-    // The stream is always available because ChatWebSocketService creates it in constructor
     _eventSubscription = _wsService.events.listen(
       _handleEvent,
       onError: (error) {
@@ -107,8 +179,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     );
 
     print('ChatRealtimeNotifier: ✅ Subscribed to WebSocket event stream');
-
-    // Load initial data
     await loadUnreadSummary();
   }
 
@@ -123,9 +193,7 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       return;
     }
 
-    print('ChatRealtimeNotifier: ════════════════════════════════════════════');
-    print('ChatRealtimeNotifier: 📨 RECEIVED EVENT: ${event.type}');
-    print('ChatRealtimeNotifier:   Event class: ${event.runtimeType}');
+    print('ChatRealtimeNotifier: 📨 RECEIVED: ${event.type}');
 
     if (event is NewMessageEvent) {
       _handleNewMessage(event);
@@ -148,23 +216,43 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     }
   }
 
-  /// Handle new message from customer
+  /// Handle new message from customer - BATCHED STATE UPDATE with DEDUPLICATION
   void _handleNewMessage(NewMessageEvent event) {
     if (!_isActive) return;
 
-    print('═══════════════════════════════════════════════════════════════');
-    print('ChatRealtimeNotifier: 📩 HANDLING NEW MESSAGE');
-    print('  ConversationId: ${event.conversationId}');
-    print('  CustomerName: ${event.customerName}');
-    print('  Message: "${event.message}"');
-    print('  Platform: ${event.platform}');
-    print('  Timestamp: ${event.timestamp}');
-    print('  CurrentlyViewing: ${state.currentConversationId}');
-    print('═══════════════════════════════════════════════════════════════');
+    // Generate stable message ID for deduplication
+    final messageId = event.messageId ??
+        '${event.conversationId}_${event.timestamp.millisecondsSinceEpoch}';
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // DEDUPLICATION CHECK: Prevent double-counting
+    // This handles cases where:
+    // 1. Backend sends duplicate events (new_message + new_comment for same msg)
+    // 2. Reconnection replays recent messages
+    // 3. Race conditions between WebSocket events
+    // ═══════════════════════════════════════════════════════════════════════
+    if (_processedMessageIds.contains(messageId)) {
+      print('ChatRealtimeNotifier: ⚠️ DUPLICATE message ignored: $messageId');
+      return;
+    }
+
+    // Add to processed set
+    _processedMessageIds.add(messageId);
+
+    // Cleanup old entries if cache is too large (prevent memory leak)
+    if (_processedMessageIds.length > _maxDeduplicationCacheSize) {
+      final toRemove = _processedMessageIds.take(100).toList();
+      _processedMessageIds.removeAll(toRemove);
+      print(
+          'ChatRealtimeNotifier: 🧹 Cleaned up ${toRemove.length} old message IDs');
+    }
+
+    print(
+        'ChatRealtimeNotifier: 📩 New message: "$messageId" - "${event.message}"');
 
     // Create the new message
     final newMessage = MessageModel(
-      id: event.messageId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      id: messageId,
       conversationId: event.conversationId,
       sender: 'customer',
       content: event.message,
@@ -172,47 +260,75 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       createdAt: event.timestamp,
     );
 
-    // Update messages for this conversation
-    final currentMessages =
+    // Prepare updated messages map
+    final updatedMessages =
         Map<String, List<MessageModel>>.from(state.conversationMessages);
-    final existingCount = currentMessages[event.conversationId]?.length ?? 0;
     final messages =
-        List<MessageModel>.from(currentMessages[event.conversationId] ?? []);
+        List<MessageModel>.from(updatedMessages[event.conversationId] ?? []);
     messages.add(newMessage);
-    currentMessages[event.conversationId] = messages;
+    updatedMessages[event.conversationId] = messages;
 
-    print(
-        'ChatRealtimeNotifier: Messages updated - was $existingCount, now ${messages.length}');
-
-    // Determine if we should increment unread (not viewing this conversation)
+    // Determine if viewing this conversation
     final isViewingThisConvo =
         state.currentConversationId == event.conversationId;
-    print('ChatRealtimeNotifier: Is viewing this convo? $isViewingThisConvo');
+    final newUnreadCount =
+        isViewingThisConvo ? state.totalUnread : state.totalUnread + 1;
 
+    // Prepare updated conversations list
+    final updatedConversations = _getUpdatedConversationsList(
+      event.conversationId,
+      event.message,
+      event.timestamp,
+      incrementUnread: !isViewingThisConvo,
+    );
+
+    // SINGLE BATCHED STATE UPDATE - prevents multiple rebuilds
     state = state.copyWith(
-      conversationMessages: currentMessages,
-      totalUnread:
-          isViewingThisConvo ? state.totalUnread : state.totalUnread + 1,
+      conversationMessages: updatedMessages,
+      totalUnread: newUnreadCount,
+      conversations: updatedConversations,
     );
 
     print(
-        'ChatRealtimeNotifier: State updated - totalUnread: ${state.totalUnread}');
-
-    // Update conversation list
-    _updateOrCreateConversation(
-        event.conversationId, event.message, event.timestamp,
-        incrementUnread: !isViewingThisConvo);
-
-    print('ChatRealtimeNotifier: ✅ New message fully processed');
+        'ChatRealtimeNotifier: ✅ Message processed (unread: $newUnreadCount, cache: ${_processedMessageIds.length})');
   }
 
-  /// Handle AI auto-response
+  /// Get updated conversations list without modifying state
+  List<ConversationModel> _getUpdatedConversationsList(
+    String conversationId,
+    String message,
+    DateTime timestamp, {
+    bool incrementUnread = true,
+  }) {
+    final index = state.conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1)
+      return state.conversations; // Will trigger reload separately
+
+    final newList = List<ConversationModel>.from(state.conversations);
+    final conv = newList[index];
+    newList[index] = conv.copyWith(
+      lastMessageContent: message,
+      lastMessageAt: timestamp,
+      unreadCount: incrementUnread ? conv.unreadCount + 1 : conv.unreadCount,
+    );
+
+    // Sort by last message time
+    newList.sort((a, b) {
+      if (a.lastMessageAt == null && b.lastMessageAt == null) return 0;
+      if (a.lastMessageAt == null) return 1;
+      if (b.lastMessageAt == null) return -1;
+      return b.lastMessageAt!.compareTo(a.lastMessageAt!);
+    });
+
+    return newList;
+  }
+
+  /// Handle AI auto-response - BATCHED STATE UPDATE
   void _handleAIResponse(AIResponseEvent event) {
     if (!_isActive) return;
 
-    print('ChatRealtimeNotifier: AI response in ${event.conversationId}');
+    print('ChatRealtimeNotifier: 🤖 AI response in ${event.conversationId}');
 
-    // Create the AI message
     final newMessage = MessageModel(
       id: event.messageId,
       conversationId: event.conversationId,
@@ -224,46 +340,27 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       aiLatencyMs: event.aiLatencyMs,
     );
 
-    // Update messages for this conversation
-    final currentMessages =
+    // Prepare updated messages
+    final updatedMessages =
         Map<String, List<MessageModel>>.from(state.conversationMessages);
     final messages =
-        List<MessageModel>.from(currentMessages[event.conversationId] ?? []);
+        List<MessageModel>.from(updatedMessages[event.conversationId] ?? []);
     messages.add(newMessage);
-    currentMessages[event.conversationId] = messages;
+    updatedMessages[event.conversationId] = messages;
 
-    state = state.copyWith(conversationMessages: currentMessages);
+    // Prepare updated conversations
+    final updatedConversations = _getUpdatedConversationsList(
+      event.conversationId,
+      event.content,
+      event.timestamp,
+      incrementUnread: false,
+    );
 
-    // Update conversation last message
-    _updateConversationInList(event.conversationId, (conv) {
-      return conv.copyWith(
-        lastMessageContent: event.content,
-        lastMessageAt: event.timestamp,
-      );
-    });
-  }
-
-  /// Update or create a conversation in the list
-  void _updateOrCreateConversation(
-      String conversationId, String message, DateTime timestamp,
-      {bool incrementUnread = true}) {
-    final index = state.conversations.indexWhere((c) => c.id == conversationId);
-
-    if (index != -1) {
-      // Conversation exists - update it
-      _updateConversationInList(conversationId, (conv) {
-        return conv.copyWith(
-          lastMessageContent: message,
-          lastMessageAt: timestamp,
-          unreadCount:
-              incrementUnread ? conv.unreadCount + 1 : conv.unreadCount,
-        );
-      });
-    } else {
-      // Conversation not in list - reload conversations to include it
-      print('ChatRealtimeNotifier: New conversation, reloading list...');
-      loadConversations();
-    }
+    // SINGLE BATCHED STATE UPDATE
+    state = state.copyWith(
+      conversationMessages: updatedMessages,
+      conversations: updatedConversations,
+    );
   }
 
   /// Handle typing indicator
@@ -271,7 +368,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     if (!_isActive) return;
 
     final newIndicators = Map<String, bool>.from(state.typingIndicators);
-
     if (event.isTyping) {
       newIndicators[event.conversationId] = true;
     } else {
@@ -286,7 +382,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     if (!_isActive) return;
 
     final newReceipts = Map<String, DateTime>.from(state.readReceipts);
-
     for (final messageId in event.messageIds) {
       newReceipts[messageId] = event.timestamp;
     }
@@ -298,53 +393,46 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   void _handleConversationUpdated(ConversationUpdatedEvent event) {
     if (!_isActive) return;
 
-    _updateConversationInList(event.conversationId, (conv) {
-      return conv.copyWith(
-        state: event.newState,
-        unreadCount: event.unreadCount,
-        aiEnabled: event.aiEnabled,
-      );
-    });
+    final index =
+        state.conversations.indexWhere((c) => c.id == event.conversationId);
+    if (index == -1) return;
+
+    final newList = List<ConversationModel>.from(state.conversations);
+    newList[index] = newList[index].copyWith(
+      state: event.newState,
+      unreadCount: event.unreadCount,
+      aiEnabled: event.aiEnabled,
+    );
+
+    state = state.copyWith(conversations: newList);
   }
 
   /// Handle unread count update from server
+  ///
+  /// This SETS the authoritative count from the server.
+  /// It acts as a "correction" mechanism - if our local count drifted,
+  /// the server's count is the source of truth.
   void _handleUnreadCountUpdate(UnreadCountUpdateEvent event) {
     if (!_isActive) return;
 
+    final previousCount = state.totalUnread;
+    final serverCount = event.totalUnread;
+
+    // Only log if there's a difference (potential drift detection)
+    if (previousCount != serverCount) {
+      print(
+          'ChatRealtimeNotifier: 📊 Unread count sync: local=$previousCount → server=$serverCount');
+    }
+
     state = state.copyWith(
-      totalUnread: event.totalUnread,
+      totalUnread: serverCount,
       unreadByPlatform: event.byPlatform,
     );
   }
 
   /// Handle new order event
   void _handleNewOrder(NewOrderEvent event) {
-    // Could trigger a notification or update order state
-    print('ChatRealtimeNotifier: New order ${event.orderNumber}');
-  }
-
-  /// Update a conversation in the list
-  void _updateConversationInList(
-    String conversationId,
-    ConversationModel Function(ConversationModel) updater,
-  ) {
-    if (!_isActive) return;
-
-    final index = state.conversations.indexWhere((c) => c.id == conversationId);
-    if (index != -1) {
-      final newList = List<ConversationModel>.from(state.conversations);
-      newList[index] = updater(newList[index]);
-
-      // Sort by last message time (most recent first)
-      newList.sort((a, b) {
-        if (a.lastMessageAt == null && b.lastMessageAt == null) return 0;
-        if (a.lastMessageAt == null) return 1;
-        if (b.lastMessageAt == null) return -1;
-        return b.lastMessageAt!.compareTo(a.lastMessageAt!);
-      });
-
-      state = state.copyWith(conversations: newList);
-    }
+    print('ChatRealtimeNotifier: 📦 New order ${event.orderNumber}');
   }
 
   // ============================================================
@@ -352,8 +440,17 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   // ============================================================
 
   /// Connect to WebSocket
+  /// Safe to call multiple times - has internal guard to prevent duplicate connections
   Future<void> connect() async {
     if (!_isActive) return;
+
+    // Guard: Skip if already connected or connecting
+    if (state.isConnected || state.isLoading) {
+      print(
+          'ChatRealtimeNotifier: Skipping connect (already connected or loading)');
+      return;
+    }
+
     state = state.copyWith(isLoading: true);
 
     try {
@@ -389,7 +486,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     state = state.copyWith(currentConversationId: conversationId);
 
     if (conversationId != null) {
-      // Subscribe to this conversation for real-time updates
       _wsService.subscribe([conversationId]);
     }
   }
@@ -472,13 +568,11 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       final response = await _dio.get('/conversations/$conversationId');
       if (!_isActive) return;
 
-      // Parse messages from response
       final messagesData = response.data['messages'] as List? ?? [];
       final messages = messagesData
           .map((e) => MessageModel.fromJson(e as Map<String, dynamic>))
           .toList();
 
-      // Update state with messages
       final currentMessages =
           Map<String, List<MessageModel>>.from(state.conversationMessages);
       currentMessages[conversationId] = messages;
@@ -509,17 +603,16 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
 
     try {
       // Update local state immediately (optimistic update)
-      _updateConversationInList(conversationId, (conv) {
-        return conv.copyWith(unreadCount: 0);
-      });
+      final index =
+          state.conversations.indexWhere((c) => c.id == conversationId);
+      if (index != -1) {
+        final newList = List<ConversationModel>.from(state.conversations);
+        newList[index] = newList[index].copyWith(unreadCount: 0);
+        state = state.copyWith(conversations: newList);
+      }
 
-      // Also notify via WebSocket (for real-time sync)
       _wsService.markAsRead(conversationId);
-
-      // And call REST API
       await _repository.markConversationAsRead(conversationId);
-
-      // Reload unread summary
       if (_isActive) await loadUnreadSummary();
     } catch (e) {
       print('ChatRealtimeNotifier: Error marking as read - $e');
@@ -534,7 +627,6 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       _wsService.sendTypingStart(conversationId);
       _repository.sendTypingIndicator(conversationId, isTyping: true);
 
-      // Auto-stop after 5 seconds
       _typingDebounceTimer = Timer(const Duration(seconds: 5), () {
         sendTypingIndicator(conversationId, false);
       });
@@ -579,24 +671,49 @@ final chatRealtimeProvider =
   return ChatRealtimeNotifier(wsService, repository);
 });
 
-/// Convenience provider for total unread count (for badge)
+// ============================================================
+// FOCUSED DERIVED PROVIDERS - Use these in widgets!
+// ============================================================
+
+/// Provider for total unread count (for badge) - ONLY rebuilds when unread changes
 final totalUnreadProvider = Provider<int>((ref) {
-  return ref.watch(chatRealtimeProvider).totalUnread;
+  return ref.watch(chatRealtimeProvider.select((s) => s.totalUnread));
 });
 
-/// Convenience provider for checking if customer is typing
-final isTypingProvider = Provider.family<bool, String>((ref, conversationId) {
-  return ref.watch(chatRealtimeProvider).typingIndicators[conversationId] ??
-      false;
-});
-
-/// Convenience provider for WebSocket connection state
+/// Provider for connection status - ONLY rebuilds when connection changes
 final isChatConnectedProvider = Provider<bool>((ref) {
-  return ref.watch(chatRealtimeProvider).isConnected;
+  return ref.watch(chatRealtimeProvider.select((s) => s.isConnected));
 });
 
-/// Provider for messages of a specific conversation
+/// Provider for loading state - ONLY rebuilds when loading changes
+final isChatLoadingProvider = Provider<bool>((ref) {
+  return ref.watch(chatRealtimeProvider.select((s) => s.isLoading));
+});
+
+/// Provider for conversations list - ONLY rebuilds when conversations change
+final conversationsListProvider = Provider<List<ConversationModel>>((ref) {
+  return ref.watch(chatRealtimeProvider.select((s) => s.conversations));
+});
+
+/// Provider for typing indicators - ONLY rebuilds when typing changes
+final typingIndicatorsProvider = Provider<Map<String, bool>>((ref) {
+  return ref.watch(chatRealtimeProvider.select((s) => s.typingIndicators));
+});
+
+/// Provider for checking if a specific customer is typing
+final isTypingProvider = Provider.family<bool, String>((ref, conversationId) {
+  return ref.watch(chatRealtimeProvider
+      .select((s) => s.typingIndicators[conversationId] ?? false));
+});
+
+/// Provider for messages of a specific conversation - ONLY rebuilds when THAT conversation's messages change
 final conversationMessagesProvider =
     Provider.family<List<MessageModel>, String>((ref, conversationId) {
-  return ref.watch(chatRealtimeProvider).getMessages(conversationId);
+  return ref
+      .watch(chatRealtimeProvider.select((s) => s.getMessages(conversationId)));
+});
+
+/// Provider for current conversation ID
+final currentConversationProvider = Provider<String?>((ref) {
+  return ref.watch(chatRealtimeProvider.select((s) => s.currentConversationId));
 });

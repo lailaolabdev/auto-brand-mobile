@@ -19,7 +19,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   String _selectedFilter = 'all';
-  bool _isDisposed = false;
 
   final List<Map<String, String>> _filterTabs = [
     {'key': 'all', 'label': 'All'},
@@ -36,34 +35,33 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
     // Initialize WebSocket connection and load data
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_isDisposed) {
-        _initRealtime();
-      }
+      _initRealtime();
     });
   }
 
   Future<void> _initRealtime() async {
-    if (_isDisposed) return;
+    if (!mounted) return;
     final notifier = ref.read(chatRealtimeProvider.notifier);
+    // connect() is already called by MainScaffold, but calling it again is safe
+    // (has internal guard to prevent duplicate connections)
     await notifier.connect();
-    if (!_isDisposed) {
+    if (mounted) {
       await notifier.loadConversations(status: _selectedFilter);
     }
   }
 
   @override
   void dispose() {
-    _isDisposed = true;
     _tabController.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (_tabController.indexIsChanging || _isDisposed) return;
+    if (_tabController.indexIsChanging || !mounted) return;
     setState(() {
       _selectedFilter = _filterTabs[_tabController.index]['key']!;
     });
-    if (!_isDisposed) {
+    if (mounted) {
       ref.read(chatRealtimeProvider.notifier).loadConversations(
             status: _selectedFilter,
           );
@@ -71,11 +69,11 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
   }
 
   Future<void> _refreshConversations() async {
-    if (_isDisposed) return;
+    if (!mounted) return;
     await ref.read(chatRealtimeProvider.notifier).loadConversations(
           status: _selectedFilter,
         );
-    if (!_isDisposed) {
+    if (mounted) {
       await ref.read(chatRealtimeProvider.notifier).loadUnreadSummary();
     }
   }
@@ -94,8 +92,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final chatState = ref.watch(chatRealtimeProvider);
-    final isConnected = chatState.isConnected;
+    // Use FOCUSED providers - only watch what this screen needs
+    final conversations = ref.watch(conversationsListProvider);
+    final isConnected = ref.watch(isChatConnectedProvider);
+    final isLoading = ref.watch(isChatLoadingProvider);
+    final totalUnread = ref.watch(totalUnreadProvider);
+    final typingIndicators = ref.watch(typingIndicatorsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -105,7 +107,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
           children: [
             const Text('AI Conversations'),
             const SizedBox(width: 8),
-            // Connection status indicator
             Container(
               width: 8,
               height: 8,
@@ -118,13 +119,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
           ],
         ),
         actions: [
-          // Unread count badge
-          if (chatState.totalUnread > 0)
+          if (totalUnread > 0)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Chip(
                 label: Text(
-                  '${chatState.totalUnread} unread',
+                  '$totalUnread unread',
                   style: AppTextStyles.caption.copyWith(color: Colors.white),
                 ),
                 backgroundColor: AppColors.error,
@@ -146,18 +146,18 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
           indicatorColor: AppColors.primary,
         ),
       ),
-      body: chatState.isLoading
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _refreshConversations,
-              child: chatState.conversations.isEmpty
+              child: conversations.isEmpty
                   ? _buildEmptyState()
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: chatState.conversations.length,
+                      itemCount: conversations.length,
                       itemBuilder: (context, index) => _buildConversationTile(
-                        chatState.conversations[index],
-                        chatState.typingIndicators,
+                        conversations[index],
+                        typingIndicators,
                       ),
                     ),
             ),
@@ -183,10 +183,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                     Icon(Icons.smart_toy, size: 64, color: AppColors.primary),
               ),
               const SizedBox(height: 24),
-              Text(
-                'AI Conversations',
-                style: AppTextStyles.h2,
-              ),
+              Text('AI Conversations', style: AppTextStyles.h2),
               const SizedBox(height: 12),
               Text(
                 'When customers message you on Facebook or TikTok, '
@@ -238,10 +235,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                   CircleAvatar(
                     radius: 24,
                     backgroundColor: AppColors.primary.withOpacity(0.1),
-                    backgroundImage: convo.customerProfilePhoto != null
+                    backgroundImage: convo.customerProfilePhoto != null &&
+                            convo.customerProfilePhoto!.isNotEmpty
                         ? NetworkImage(convo.customerProfilePhoto!)
                         : null,
-                    child: convo.customerProfilePhoto == null
+                    child: convo.customerProfilePhoto == null ||
+                            convo.customerProfilePhoto!.isEmpty
                         ? Text(
                             convo.customerName.isNotEmpty
                                 ? convo.customerName[0].toUpperCase()
@@ -252,7 +251,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                           )
                         : null,
                   ),
-                  // Unread indicator
                   if (convo.unreadCount > 0)
                     Positioned(
                       top: -2,
@@ -279,7 +277,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                         ),
                       ),
                     ),
-                  // Active indicator
                   if (convo.isActive && convo.unreadCount == 0)
                     Positioned(
                       bottom: 0,
