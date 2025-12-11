@@ -13,9 +13,16 @@ import '../models/chat_event.dart';
 class WebSocketConfig {
   static const String wsBaseUrl =
       'ws://localhost:8080'; // Change for production
+
+  // Heartbeat settings
   static const Duration pingInterval = Duration(seconds: 30);
-  static const Duration reconnectDelay = Duration(seconds: 2);
-  static const int maxReconnectAttempts = 5;
+  static const Duration pongTimeout =
+      Duration(seconds: 10); // NEW: Timeout for pong response
+
+  // Reconnection settings (exponential backoff)
+  static const Duration initialReconnectDelay = Duration(seconds: 1);
+  static const Duration maxReconnectDelay = Duration(seconds: 30);
+  static const int maxReconnectAttempts = 10; // Increased from 5
 }
 
 /// Connection state for the WebSocket
@@ -32,9 +39,16 @@ enum WebSocketConnectionState {
 /// This service manages WebSocket connections and provides a stream of chat events.
 /// The event stream is created immediately in the constructor (not lazily) to ensure
 /// listeners can subscribe before the connection is established.
+///
+/// Features (based on industry standards like Slack/Discord):
+/// - Automatic reconnection with exponential backoff
+/// - Heartbeat monitoring with timeout detection
+/// - Sync notifications on reconnect
+/// - Connection state management
 class ChatWebSocketService {
   WebSocketChannel? _channel;
   Timer? _pingTimer;
+  Timer? _pongTimeoutTimer; // NEW: Timeout timer for pong response
   Timer? _reconnectTimer;
   final SecureStorage _storage = SecureStorage();
 
@@ -47,8 +61,13 @@ class ChatWebSocketService {
       WebSocketConnectionState.disconnected;
   int _reconnectAttempts = 0;
   DateTime? _lastPingAt;
+  DateTime? _lastMessageTime; // NEW: Track last message for sync
   bool _isRefreshingToken = false;
   bool _isDisposed = false;
+  bool _shouldReconnect = true; // NEW: Flag to control auto-reconnect
+
+  // NEW: Callbacks for sync handling
+  Function(List<String> conversationIds)? onSyncRequired;
 
   /// Stream of chat events - always available, never null
   Stream<ChatEvent> get events => _eventController.stream;
@@ -60,6 +79,9 @@ class ChatWebSocketService {
   bool get isConnected =>
       _connectionState == WebSocketConnectionState.connected;
 
+  /// Last time a message was received (for sync purposes)
+  DateTime? get lastMessageTime => _lastMessageTime;
+
   /// Constructor - logs initialization for debugging
   ChatWebSocketService() {
     print(
@@ -67,6 +89,7 @@ class ChatWebSocketService {
   }
 
   /// Connect to WebSocket server using FRESH token from storage
+  /// Set shouldReconnect to true for normal connections
   Future<void> connect([String? providedToken]) async {
     if (_isDisposed) {
       print('WebSocket: ⚠️ Service is disposed, cannot connect');
@@ -79,6 +102,7 @@ class ChatWebSocketService {
       return;
     }
 
+    _shouldReconnect = true; // Enable auto-reconnect on new connection
     _connectionState = WebSocketConnectionState.connecting;
     print('WebSocket: 🔄 Connecting...');
 
@@ -228,11 +252,23 @@ class ChatWebSocketService {
   void _handleMessage(dynamic data) {
     if (_isDisposed) return;
 
+    // Track last message time for ALL messages (for sync purposes)
+    _lastMessageTime = DateTime.now();
+
+    // Cancel pong timeout on ANY message received (connection is alive)
+    _pongTimeoutTimer?.cancel();
+
     try {
       final jsonData = jsonDecode(data as String) as Map<String, dynamic>;
       final eventType = jsonData['type'] as String?;
       print('WebSocket: ═══════════════════════════════════════════');
       print('WebSocket: Received - $eventType');
+
+      // Handle 'connected' event with sync hints (NEW!)
+      if (eventType == 'connected') {
+        _handleConnectedEvent(jsonData);
+        return;
+      }
 
       // Enhanced logging for new message events
       if (eventType == 'new_comment' ||
@@ -270,14 +306,57 @@ class ChatWebSocketService {
         print('WebSocket: ⚠️ Cannot emit - stream controller is closed');
       }
 
-      // Handle pong for keep-alive logging
+      // Handle pong for keep-alive - no need to do anything special
+      // since we already cancelled the timeout timer above
       if (event is PongEvent) {
-        print('WebSocket: Received pong at ${DateTime.now()}');
+        print('WebSocket: ✅ Received pong - connection is alive');
       }
     } catch (e, stackTrace) {
       print('WebSocket: ❌ Error parsing message - $e');
       print('WebSocket: StackTrace: $stackTrace');
       print('WebSocket: Raw message: $data');
+    }
+  }
+
+  /// Handle 'connected' event from server (NEW!)
+  /// Server may include sync_required and conversations_to_sync for missed messages
+  void _handleConnectedEvent(Map<String, dynamic> jsonData) {
+    print('WebSocket: ✅ Connected event received');
+
+    final syncRequired = jsonData['sync_required'] as bool? ?? false;
+    final conversationsToSync = jsonData['conversations_to_sync'] as List?;
+
+    if (syncRequired &&
+        conversationsToSync != null &&
+        conversationsToSync.isNotEmpty) {
+      final convIds = conversationsToSync.cast<String>();
+      print(
+          'WebSocket: 📥 Sync required for ${convIds.length} conversations: $convIds');
+
+      // Notify callback if registered
+      onSyncRequired?.call(convIds);
+
+      // Also emit as a connected event with sync info
+      if (!_eventController.isClosed) {
+        _eventController.add(ConnectedEvent(
+          type: 'connected',
+          timestamp: DateTime.now(),
+          brandId: jsonData['brand_id'] as String? ?? '',
+          message: jsonData['message'] as String? ?? 'Connected',
+          syncRequired: syncRequired,
+          conversationsToSync: convIds,
+        ));
+      }
+    } else {
+      print('WebSocket: No sync required');
+      if (!_eventController.isClosed) {
+        _eventController.add(ConnectedEvent(
+          type: 'connected',
+          timestamp: DateTime.now(),
+          brandId: jsonData['brand_id'] as String? ?? '',
+          message: jsonData['message'] as String? ?? 'Connected',
+        ));
+      }
     }
   }
 
@@ -346,57 +425,134 @@ class ChatWebSocketService {
 
   /// Handle WebSocket disconnect
   void _handleDisconnect() {
-    print('WebSocket: Disconnected');
+    print('WebSocket: 🔴 Disconnected');
     _connectionState = WebSocketConnectionState.disconnected;
     _pingTimer?.cancel();
-    _scheduleReconnect();
+    _pongTimeoutTimer?.cancel();
+
+    // Only auto-reconnect if flag is set
+    if (_shouldReconnect) {
+      _scheduleReconnect();
+    } else {
+      print('WebSocket: Auto-reconnect disabled, not reconnecting');
+    }
   }
 
-  /// Schedule reconnection with exponential backoff
+  /// Schedule reconnection with exponential backoff (industry standard pattern)
   void _scheduleReconnect() {
     if (_isDisposed) return;
+    if (!_shouldReconnect) return;
 
     if (_reconnectAttempts >= WebSocketConfig.maxReconnectAttempts) {
-      print('WebSocket: Max reconnect attempts reached');
+      print(
+          'WebSocket: ❌ Max reconnect attempts reached ($_reconnectAttempts)');
       _connectionState = WebSocketConnectionState.error;
+      _notifyConnectionFailed();
       return;
     }
 
     _connectionState = WebSocketConnectionState.reconnecting;
     _reconnectAttempts++;
 
-    // Exponential backoff: 2s, 4s, 8s, 16s, 32s
-    final delay = Duration(
-      seconds: WebSocketConfig.reconnectDelay.inSeconds *
-          pow(2, _reconnectAttempts - 1).toInt(),
+    // Exponential backoff: 1s, 2s, 4s, 8s, 16s, 30s (max)
+    final delaySeconds = min(
+      pow(2, _reconnectAttempts - 1).toInt(),
+      WebSocketConfig.maxReconnectDelay.inSeconds,
     );
+    final delay = Duration(seconds: delaySeconds);
 
     print(
-        'WebSocket: Reconnecting in ${delay.inSeconds}s (attempt $_reconnectAttempts)');
+        'WebSocket: 🔄 Reconnecting in ${delay.inSeconds}s (attempt $_reconnectAttempts/${WebSocketConfig.maxReconnectAttempts})');
 
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(delay, () {
-      // Always get fresh token from storage when reconnecting
-      connect();
+    _reconnectTimer = Timer(delay, () async {
+      // Refresh token before reconnecting (may have expired during backoff)
+      final newToken = await _refreshTokenIfNeeded();
+      if (newToken != null || await _storage.getAccessToken() != null) {
+        // Reconnect with fresh token from storage
+        connect();
+      } else {
+        // Token refresh failed, notify app to re-login
+        print('WebSocket: Token refresh failed, notifying auth failure');
+        _notifyAuthFailed();
+      }
     });
   }
 
-  /// Start ping timer for keep-alive
+  /// Refresh token if close to expiry
+  Future<String?> _refreshTokenIfNeeded() async {
+    // For now, just try to refresh - the _refreshToken method handles deduplication
+    final success = await _refreshToken();
+    if (success) {
+      return await _storage.getAccessToken();
+    }
+    return null;
+  }
+
+  /// Notify listeners that connection failed after max retries
+  void _notifyConnectionFailed() {
+    if (!_eventController.isClosed) {
+      _eventController.add(ErrorEvent(
+        type: 'error',
+        timestamp: DateTime.now(),
+        brandId: '',
+        code: 'CONNECTION_FAILED',
+        message:
+            'Unable to connect after ${WebSocketConfig.maxReconnectAttempts} attempts',
+      ));
+    }
+  }
+
+  /// Notify listeners that authentication failed
+  void _notifyAuthFailed() {
+    if (!_eventController.isClosed) {
+      _eventController.add(ErrorEvent(
+        type: 'error',
+        timestamp: DateTime.now(),
+        brandId: '',
+        code: 'AUTH_FAILED',
+        message: 'Session expired. Please login again.',
+      ));
+    }
+  }
+
+  /// Start ping timer for keep-alive with timeout monitoring
   void _startPingTimer() {
     _pingTimer?.cancel();
+    _pongTimeoutTimer?.cancel();
+
     _pingTimer = Timer.periodic(WebSocketConfig.pingInterval, (_) {
       if (isConnected) {
         _sendPing();
       }
     });
+
+    print(
+        'WebSocket: ⏱️ Heartbeat monitoring started (interval: ${WebSocketConfig.pingInterval.inSeconds}s)');
   }
 
-  /// Send ping message
+  /// Send ping message with timeout monitoring
   void _sendPing() {
     _lastPingAt = DateTime.now();
     _send({
       'type': 'ping',
       'timestamp': _lastPingAt!.toIso8601String(),
+    });
+
+    // Start timeout timer - if no response within timeout, connection is dead
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = Timer(WebSocketConfig.pongTimeout, () {
+      print(
+          'WebSocket: ⚠️ Pong timeout after ${WebSocketConfig.pongTimeout.inSeconds}s - connection may be dead');
+
+      // Force close and reconnect
+      _channel?.sink.close();
+      _channel = null;
+      _connectionState = WebSocketConnectionState.disconnected;
+      _pingTimer?.cancel();
+
+      // Schedule reconnect
+      _handleDisconnect();
     });
   }
 
@@ -458,9 +614,13 @@ class ChatWebSocketService {
   }
 
   /// Disconnect from WebSocket (keeps event stream open for reconnection)
+  /// Use this for intentional disconnects (e.g., app going to background)
   void disconnect() {
-    print('WebSocket: Disconnecting...');
+    print('WebSocket: 🔌 Disconnecting...');
+    _shouldReconnect =
+        false; // Disable auto-reconnect on intentional disconnect
     _pingTimer?.cancel();
+    _pongTimeoutTimer?.cancel();
     _reconnectTimer?.cancel();
     _channel?.sink.close();
     _channel = null;
@@ -469,10 +629,25 @@ class ChatWebSocketService {
     // NOTE: We do NOT close _eventController here - it stays open for reconnection
   }
 
+  /// Stop any pending reconnection attempts
+  void stopReconnecting() {
+    print('WebSocket: Stopping reconnection attempts');
+    _shouldReconnect = false;
+    _reconnectTimer?.cancel();
+    _reconnectAttempts = 0;
+  }
+
+  /// Reset reconnection state (call before intentionally reconnecting)
+  void resetReconnectState() {
+    _reconnectAttempts = 0;
+    _shouldReconnect = true;
+  }
+
   /// Dispose resources completely (closes event stream)
   void dispose() {
     print('WebSocket: 🗑️ Disposing service completely');
     _isDisposed = true;
+    _shouldReconnect = false;
     disconnect();
     _eventController.close();
   }

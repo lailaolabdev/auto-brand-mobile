@@ -349,16 +349,26 @@ class OrderUpdateEvent extends ChatEvent {
 }
 
 /// Connection established
+/// Connected event - received when WebSocket connection is established
+/// May include sync hints for missed messages
 class ConnectedEvent extends ChatEvent {
   final String userId;
   final String message;
+
+  /// NEW: Whether sync is required (missed messages while offline)
+  final bool syncRequired;
+
+  /// NEW: List of conversation IDs that need to be synced
+  final List<String> conversationsToSync;
 
   ConnectedEvent({
     required super.type,
     required super.timestamp,
     required super.brandId,
-    required this.userId,
-    required this.message,
+    this.userId = '',
+    this.message = 'Connected',
+    this.syncRequired = false,
+    this.conversationsToSync = const [],
   });
 
   factory ConnectedEvent.fromJson(
@@ -366,12 +376,18 @@ class ConnectedEvent extends ChatEvent {
     DateTime timestamp,
     String brandId,
   ) {
+    // Parse conversations_to_sync array
+    final rawConvos = json['conversations_to_sync'] as List?;
+    final convosToSync = rawConvos?.cast<String>() ?? <String>[];
+
     return ConnectedEvent(
       type: 'connected',
       timestamp: timestamp,
       brandId: brandId,
       userId: json['user_id'] as String? ?? '',
       message: json['message'] as String? ?? 'Connected',
+      syncRequired: json['sync_required'] as bool? ?? false,
+      conversationsToSync: convosToSync,
     );
   }
 }

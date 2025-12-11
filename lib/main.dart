@@ -39,6 +39,8 @@ class _DigitalArtisanAppState extends ConsumerState<DigitalArtisanApp>
     super.dispose();
   }
 
+  bool _goingToBackground = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -46,15 +48,21 @@ class _DigitalArtisanAppState extends ConsumerState<DigitalArtisanApp>
     switch (state) {
       case AppLifecycleState.resumed:
         // App came to foreground - reconnect WebSocket if authenticated
-        _reconnectWebSocket();
+        if (_goingToBackground) {
+          _goingToBackground = false;
+          _reconnectWebSocket();
+        }
         break;
       case AppLifecycleState.paused:
-        // App went to background - WebSocket remains connected
-        print('App: Paused');
+        // App went to background - disconnect to save battery
+        // The WebSocket will automatically reconnect when app resumes
+        print('App: 📱 Paused - disconnecting WebSocket to save battery');
+        _goingToBackground = true;
+        ref.read(chatRealtimeProvider.notifier).disconnect();
         break;
       case AppLifecycleState.detached:
         // App is being terminated - disconnect
-        print('App: Detached - disconnecting WebSocket');
+        print('App: 🔴 Detached - disconnecting WebSocket');
         ref.read(chatRealtimeProvider.notifier).disconnect();
         break;
       default:
@@ -69,7 +77,7 @@ class _DigitalArtisanAppState extends ConsumerState<DigitalArtisanApp>
     if (isAuthenticated) {
       final chatState = ref.read(chatRealtimeProvider);
       if (!chatState.isConnected) {
-        print('App: Resumed - reconnecting WebSocket...');
+        print('App: 📱 Resumed - reconnecting WebSocket...');
         await ref.read(chatRealtimeProvider.notifier).connect();
       } else {
         print('App: Resumed - WebSocket already connected');

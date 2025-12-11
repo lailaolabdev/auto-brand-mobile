@@ -210,7 +210,7 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     } else if (event is NewOrderEvent) {
       _handleNewOrder(event);
     } else if (event is ConnectedEvent) {
-      if (_isActive) state = state.copyWith(isConnected: true, error: null);
+      _handleConnectedEvent(event);
     } else if (event is ErrorEvent) {
       if (_isActive) state = state.copyWith(error: event.message);
     }
@@ -433,6 +433,96 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   /// Handle new order event
   void _handleNewOrder(NewOrderEvent event) {
     print('ChatRealtimeNotifier: 📦 New order ${event.orderNumber}');
+  }
+
+  /// Handle connected event with sync hints (NEW!)
+  /// This is triggered when WebSocket reconnects and server indicates missed messages
+  void _handleConnectedEvent(ConnectedEvent event) {
+    if (!_isActive) return;
+
+    print(
+        'ChatRealtimeNotifier: ✅ Connected - syncRequired: ${event.syncRequired}');
+
+    // Update connection state
+    state = state.copyWith(isConnected: true, error: null);
+
+    // Handle sync if required (missed messages while offline)
+    if (event.syncRequired && event.conversationsToSync.isNotEmpty) {
+      print(
+          'ChatRealtimeNotifier: 📥 Syncing ${event.conversationsToSync.length} conversations...');
+      syncConversations(event.conversationsToSync);
+    }
+
+    // Always reload unread summary on reconnect to ensure counts are accurate
+    loadUnreadSummary();
+  }
+
+  /// Sync specific conversations (fetch latest messages from REST API)
+  /// This is called after reconnect when server indicates missed messages
+  /// Uses deduplication to prevent duplicate messages
+  Future<void> syncConversations(List<String> conversationIds) async {
+    if (!_isActive) return;
+
+    print(
+        'ChatRealtimeNotifier: 🔄 Starting sync for ${conversationIds.length} conversations');
+
+    for (final convId in conversationIds) {
+      try {
+        // Fetch latest messages from REST API
+        final response = await _dio.get(
+          '/conversations/$convId/messages',
+          queryParameters: {'limit': 20},
+        );
+        if (!_isActive) return;
+
+        final messagesData = response.data['data'] as List? ?? [];
+        if (messagesData.isEmpty) continue;
+
+        final messages = messagesData
+            .map((e) => MessageModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+
+        // Deduplicate by checking message IDs
+        int newCount = 0;
+        for (final message in messages) {
+          final messageId = message.id;
+
+          // Skip if already processed (deduplication)
+          if (_processedMessageIds.contains(messageId)) {
+            continue;
+          }
+
+          // Mark as processed
+          _processedMessageIds.add(messageId);
+          newCount++;
+
+          // Add to conversation messages
+          final currentMessages =
+              Map<String, List<MessageModel>>.from(state.conversationMessages);
+          final convMessages =
+              List<MessageModel>.from(currentMessages[convId] ?? []);
+
+          // Only add if not already in list (extra safety)
+          if (!convMessages.any((m) => m.id == messageId)) {
+            convMessages.add(message);
+            // Sort by time
+            convMessages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+            currentMessages[convId] = convMessages;
+            state = state.copyWith(conversationMessages: currentMessages);
+          }
+        }
+
+        print(
+            'ChatRealtimeNotifier: ✅ Synced $convId - $newCount new messages');
+      } on DioException catch (e) {
+        print('ChatRealtimeNotifier: ⚠️ Failed to sync $convId: ${e.message}');
+      }
+    }
+
+    // Reload conversation list to get updated metadata
+    await loadConversations();
+
+    print('ChatRealtimeNotifier: ✅ Sync complete');
   }
 
   // ============================================================
