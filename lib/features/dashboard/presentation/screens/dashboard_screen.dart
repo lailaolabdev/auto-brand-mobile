@@ -20,6 +20,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
   String _currentBrandName = 'Loading...';
+  String _currentBrandId = '';
 
   // Analytics data
   Map<String, dynamic> _overview = {};
@@ -38,8 +39,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final dio = DioClient().dio;
       final response = await dio.get('/brands/current');
       if (response.data != null && mounted) {
+        final brandData = response.data['data'] ?? response.data;
         setState(() {
-          _currentBrandName = response.data['name'] ?? 'My Brand';
+          _currentBrandName = brandData['name'] ?? 'My Brand';
+          _currentBrandId = brandData['id'] ?? '';
         });
       }
     } catch (e) {
@@ -47,6 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (mounted) {
         setState(() {
           _currentBrandName = 'My Brand';
+          _currentBrandId = '';
         });
       }
     }
@@ -154,6 +158,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         title: BrandSwitcher(
+          currentBrandId: _currentBrandId,
           currentBrandName: _currentBrandName,
           onBrandChanged: () {
             _loadCurrentBrand();

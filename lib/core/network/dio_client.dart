@@ -84,12 +84,45 @@ class DioClient {
     return InterceptorsWrapper(
       onRequest: (options, handler) {
         print('REQUEST[${options.method}] => PATH: ${options.path}');
+        if (options.queryParameters.isNotEmpty) {
+          print('  QUERY: ${options.queryParameters}');
+        }
         return handler.next(options);
       },
       onResponse: (response, handler) {
         print(
           'RESPONSE[${response.statusCode}] => PATH: ${response.requestOptions.path}',
         );
+        
+        // Detailed logging for conversations endpoint
+        if (response.requestOptions.path.contains('/conversations')) {
+          print('  📋 CONVERSATIONS API RESPONSE:');
+          print('  Response Type: ${response.data.runtimeType}');
+          if (response.data is Map) {
+            print('  Response Keys: ${(response.data as Map).keys.toList()}');
+            final data = response.data as Map;
+            if (data.containsKey('data')) {
+              final dataValue = data['data'];
+              print('  "data" Type: ${dataValue.runtimeType}');
+              if (dataValue is List) {
+                print('  "data" Length: ${dataValue.length}');
+                if (dataValue.isNotEmpty) {
+                  print('  First item keys: ${(dataValue[0] as Map).keys.toList()}');
+                }
+              }
+            }
+            if (data.containsKey('conversations')) {
+              final convsValue = data['conversations'];
+              print('  "conversations" Type: ${convsValue.runtimeType}');
+              if (convsValue is List) {
+                print('  "conversations" Length: ${convsValue.length}');
+              }
+            }
+          } else if (response.data is List) {
+            print('  Direct Array Length: ${(response.data as List).length}');
+          }
+        }
+        
         return handler.next(response);
       },
       onError: (error, handler) {
@@ -97,6 +130,9 @@ class DioClient {
           'ERROR[${error.response?.statusCode}] => PATH: ${error.requestOptions.path}',
         );
         print('ERROR MESSAGE: ${error.message}');
+        if (error.response?.data != null) {
+          print('ERROR DATA: ${error.response?.data}');
+        }
         return handler.next(error);
       },
     );

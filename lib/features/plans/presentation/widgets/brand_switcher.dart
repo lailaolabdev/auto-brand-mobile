@@ -6,11 +6,13 @@ import '../../../../core/storage/secure_storage.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 
 class BrandSwitcher extends StatefulWidget {
+  final String currentBrandId;
   final String currentBrandName;
   final VoidCallback onBrandChanged;
 
   const BrandSwitcher({
     super.key,
+    required this.currentBrandId,
     required this.currentBrandName,
     required this.onBrandChanged,
   });
@@ -71,6 +73,10 @@ class _BrandSwitcherState extends State<BrandSwitcher> {
               .toList();
         });
         print('BrandSwitcher: Loaded ${_brands.length} brands');
+        // DEBUG: Log all brand names and IDs to detect duplicates
+        for (var brand in _brands) {
+          print('  - ${brand['name']} (ID: ${brand['id']})');
+        }
       }
     } catch (e) {
       print('ERROR - Loading brands: $e');
@@ -191,9 +197,15 @@ class _BrandSwitcherState extends State<BrandSwitcher> {
 
                 final brand = _brands[index];
                 final brandName = brand['name'] as String? ?? 'Unknown';
+                final brandId = brand['id'] as String? ?? '';
                 final logoUrl = brand['logo_url'] as String?;
                 final industry = brand['industry'] as String?;
-                final isCurrent = brandName == widget.currentBrandName;
+                final isCurrent = brandId == widget.currentBrandId;
+
+                // Show last 8 chars of ID for debugging duplicate names
+                final idSuffix = brandId.length > 8 
+                    ? brandId.substring(brandId.length - 8) 
+                    : brandId;
 
                 return ListTile(
                   leading: CircleAvatar(
@@ -217,7 +229,7 @@ class _BrandSwitcherState extends State<BrandSwitcher> {
                     ),
                   ),
                   subtitle: Text(
-                    industry ?? 'No industry set',
+                    '${industry ?? 'No industry set'} • ID: $idSuffix',
                     style: AppTextStyles.small.copyWith(
                       color: AppColors.textSecondary,
                     ),

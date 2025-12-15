@@ -608,6 +608,18 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     if (!_isActive) return;
     state = state.copyWith(isLoading: true);
 
+    print('ChatRealtimeNotifier: 📋 Loading conversations...');
+    print('ChatRealtimeNotifier:   Filter - status: $status, platform: $platform');
+
+    // DEBUG: Log the current brand first
+    try {
+      final brandResponse = await _dio.get('/brands/current');
+      final brandData = brandResponse.data['data'] ?? brandResponse.data;
+      print('ChatRealtimeNotifier: 🏢 Current Brand: "${brandData['name']}" (ID: ${brandData['id']})');
+    } catch (e) {
+      print('ChatRealtimeNotifier: ⚠️ Could not fetch current brand: $e');
+    }
+
     try {
       final queryParams = <String, dynamic>{};
       if (status != null && status != 'all') {
@@ -621,16 +633,50 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
         queryParams['platform'] = platform;
       }
 
+      print('ChatRealtimeNotifier:   Query params: $queryParams');
+
       final response = await _dio.get(
         '/brands/current/conversations',
         queryParameters: queryParams,
       );
       if (!_isActive) return;
 
-      final data = response.data['data'] as List? ?? [];
+      // DEBUG: Log full response
+      print('ChatRealtimeNotifier: ✅ API Response received');
+      print('ChatRealtimeNotifier:   Status Code: ${response.statusCode}');
+      print('ChatRealtimeNotifier:   Response Type: ${response.data.runtimeType}');
+      print('ChatRealtimeNotifier:   Response Keys: ${response.data is Map ? (response.data as Map).keys.toList() : 'N/A'}');
+      
+      // Handle different response formats
+      List<dynamic> data;
+      if (response.data is List) {
+        // Direct array response
+        print('ChatRealtimeNotifier:   Format: Direct array');
+        data = response.data as List;
+      } else if (response.data is Map && response.data['data'] != null) {
+        // Wrapped in {"data": [...]}
+        print('ChatRealtimeNotifier:   Format: Wrapped in "data" key');
+        data = response.data['data'] as List? ?? [];
+      } else if (response.data is Map && response.data['conversations'] != null) {
+        // Alternative: {"conversations": [...]}
+        print('ChatRealtimeNotifier:   Format: Wrapped in "conversations" key');
+        data = response.data['conversations'] as List? ?? [];
+      } else {
+        print('ChatRealtimeNotifier: ⚠️ Unknown response format!');
+        print('ChatRealtimeNotifier:   Full response: ${response.data}');
+        data = [];
+      }
+
+      print('ChatRealtimeNotifier:   Conversations count: ${data.length}');
+
       final conversations = data
           .map((e) => ConversationModel.fromJson(e as Map<String, dynamic>))
           .toList();
+
+      print('ChatRealtimeNotifier: ✅ Parsed ${conversations.length} conversations');
+      if (conversations.isNotEmpty) {
+        print('ChatRealtimeNotifier:   First conversation: ${conversations.first.customerName} (unread: ${conversations.first.unreadCount})');
+      }
 
       state = state.copyWith(
         conversations: conversations,
@@ -639,12 +685,28 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       );
     } on DioException catch (e) {
       if (!_isActive) return;
+      print('ChatRealtimeNotifier: ❌ DioException loading conversations');
+      print('ChatRealtimeNotifier:   Status Code: ${e.response?.statusCode}');
+      print('ChatRealtimeNotifier:   Message: ${e.message}');
+      print('ChatRealtimeNotifier:   Response: ${e.response?.data}');
+      
       if (e.response?.statusCode == 404) {
+        print('ChatRealtimeNotifier:   ⚠️ 404 - Setting conversations to empty');
         state = state.copyWith(conversations: [], isLoading: false);
       } else {
         state = state.copyWith(
           isLoading: false,
           error: e.message,
+        );
+      }
+    } catch (e, stack) {
+      print('ChatRealtimeNotifier: ❌ Unexpected error loading conversations');
+      print('ChatRealtimeNotifier:   Error: $e');
+      print('ChatRealtimeNotifier:   Stack: $stack');
+      if (_isActive) {
+        state = state.copyWith(
+          isLoading: false,
+          error: e.toString(),
         );
       }
     }

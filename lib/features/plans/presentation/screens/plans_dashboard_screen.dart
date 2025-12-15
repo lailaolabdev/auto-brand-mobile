@@ -20,6 +20,7 @@ class PlansDashboardScreen extends StatefulWidget {
 class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
   List<ContentPlanModel> _plans = [];
   String _currentBrandName = 'My Brand';
+  String _currentBrandId = '';
   bool _isLoading = true;
   bool _hasError = false;
 
@@ -53,8 +54,10 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
       final dio = DioClient().dio;
       final response = await dio.get('/brands/current');
 
+      final brandData = response.data['data'] ?? response.data;
       setState(() {
-        _currentBrandName = response.data['name'] ?? 'My Brand';
+        _currentBrandName = brandData['name'] ?? 'My Brand';
+        _currentBrandId = brandData['id'] ?? '';
       });
     } catch (e) {
       print('ERROR - Loading current brand: $e');
@@ -226,6 +229,7 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
         backgroundColor: AppColors.background,
         elevation: 0,
         title: BrandSwitcher(
+          currentBrandId: _currentBrandId,
           currentBrandName: _currentBrandName,
           onBrandChanged: _onBrandChanged,
         ),
