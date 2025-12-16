@@ -16,7 +16,7 @@ class ConversationsScreen extends ConsumerStatefulWidget {
 }
 
 class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
   String _selectedFilter = 'all';
 
@@ -32,9 +32,16 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     super.initState();
     _tabController = TabController(length: _filterTabs.length, vsync: this);
     _tabController.addListener(_onTabChanged);
+    
+    // Add lifecycle observer to detect when screen becomes visible
+    WidgetsBinding.instance.addObserver(this);
 
     // Initialize WebSocket connection and load data
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // CRITICAL: Clear currentConversationId when returning to list
+      print('ConversationsScreen: 🔵 Screen initialized - clearing currentConversationId');
+      _clearCurrentConversation();
+      
       _initRealtime();
     });
   }
@@ -52,8 +59,30 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Screen became visible - clear currentConversationId
+      print('ConversationsScreen: 🔵 Screen resumed - clearing currentConversationId');
+      _clearCurrentConversation();
+    }
+  }
+
+  /// Safely clear currentConversationId
+  void _clearCurrentConversation() {
+    try {
+      if (mounted) {
+        ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
+      }
+    } catch (e) {
+      print('ConversationsScreen: ⚠️ Could not clear currentConversationId: $e');
+    }
   }
 
   void _onTabChanged() {

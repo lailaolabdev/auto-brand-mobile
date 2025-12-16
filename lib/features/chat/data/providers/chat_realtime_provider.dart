@@ -271,14 +271,38 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     // Determine if viewing this conversation
     final isViewingThisConvo =
         state.currentConversationId == event.conversationId;
-    final newUnreadCount =
-        isViewingThisConvo ? state.totalUnread : state.totalUnread + 1;
 
-    // Prepare updated conversations list
+    // DEBUG: Log current state
+    print(
+        'ChatRealtimeNotifier: 🔍 Current conversation ID: ${state.currentConversationId}');
+    print(
+        'ChatRealtimeNotifier: 🔍 New message conversation ID: ${event.conversationId}');
+    print(
+        'ChatRealtimeNotifier: 🔍 Is viewing this convo: $isViewingThisConvo');
+    print(
+        'ChatRealtimeNotifier: 🔍 Current total unread: ${state.totalUnread}');
+
+    // Use backend's authoritative unread count if provided (Hybrid approach),
+    // otherwise calculate locally for backward compatibility
+    final newUnreadCount = event.conversationUnreadCount != null
+        ? _calculateTotalUnreadWithBackendCount(
+            event.conversationId,
+            event.conversationUnreadCount!,
+          )
+        : (isViewingThisConvo ? state.totalUnread : state.totalUnread + 1);
+
+    if (event.conversationUnreadCount != null) {
+      print(
+          'ChatRealtimeNotifier: ✅ Using backend count: ${event.conversationUnreadCount} for conversation');
+    }
+    print('ChatRealtimeNotifier: 🔍 New total unread will be: $newUnreadCount');
+
+    // Prepare updated conversations list with backend counts
     final updatedConversations = _getUpdatedConversationsList(
       event.conversationId,
       event.message,
       event.timestamp,
+      backendUnreadCount: event.conversationUnreadCount, // Pass backend count
       incrementUnread: !isViewingThisConvo,
     );
 
@@ -298,6 +322,7 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     String conversationId,
     String message,
     DateTime timestamp, {
+    int? backendUnreadCount, // Backend's authoritative count (Hybrid approach)
     bool incrementUnread = true,
   }) {
     final index = state.conversations.indexWhere((c) => c.id == conversationId);
@@ -306,10 +331,15 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
 
     final newList = List<ConversationModel>.from(state.conversations);
     final conv = newList[index];
+
+    // Use backend count if provided, otherwise calculate locally
+    final newUnreadCount = backendUnreadCount ??
+        (incrementUnread ? conv.unreadCount + 1 : conv.unreadCount);
+
     newList[index] = conv.copyWith(
       lastMessageContent: message,
       lastMessageAt: timestamp,
-      unreadCount: incrementUnread ? conv.unreadCount + 1 : conv.unreadCount,
+      unreadCount: newUnreadCount, // Use calculated count (backend or local)
     );
 
     // Sort by last message time
@@ -321,6 +351,26 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     });
 
     return newList;
+  }
+
+  /// Calculate total unread count using backend's authoritative count for one conversation
+  /// This ensures the total unread badge is always accurate (Hybrid approach)
+  int _calculateTotalUnreadWithBackendCount(
+    String conversationId,
+    int backendCount,
+  ) {
+    // Sum all conversation unread counts, using backend count for this conversation
+    int total = 0;
+    for (final conv in state.conversations) {
+      if (conv.id == conversationId) {
+        total += backendCount; // Use backend's authoritative count
+      } else {
+        total += conv.unreadCount; // Use existing count for other conversations
+      }
+    }
+    print(
+        'ChatRealtimeNotifier: 📊 Calculated total unread: $total (backend count: $backendCount for $conversationId)');
+    return total;
   }
 
   /// Handle AI auto-response - BATCHED STATE UPDATE
@@ -573,7 +623,14 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
   /// Set current conversation (when user opens a chat)
   void setCurrentConversation(String? conversationId) {
     if (!_isActive) return;
+
+    print('ChatRealtimeNotifier: 🎯 setCurrentConversation called');
+    print('  Old ID: ${state.currentConversationId}');
+    print('  New ID: $conversationId');
+
     state = state.copyWith(currentConversationId: conversationId);
+
+    print('  State updated. Current ID now: ${state.currentConversationId}');
 
     if (conversationId != null) {
       _wsService.subscribe([conversationId]);
@@ -609,13 +666,15 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
     state = state.copyWith(isLoading: true);
 
     print('ChatRealtimeNotifier: 📋 Loading conversations...');
-    print('ChatRealtimeNotifier:   Filter - status: $status, platform: $platform');
+    print(
+        'ChatRealtimeNotifier:   Filter - status: $status, platform: $platform');
 
     // DEBUG: Log the current brand first
     try {
       final brandResponse = await _dio.get('/brands/current');
       final brandData = brandResponse.data['data'] ?? brandResponse.data;
-      print('ChatRealtimeNotifier: 🏢 Current Brand: "${brandData['name']}" (ID: ${brandData['id']})');
+      print(
+          'ChatRealtimeNotifier: 🏢 Current Brand: "${brandData['name']}" (ID: ${brandData['id']})');
     } catch (e) {
       print('ChatRealtimeNotifier: ⚠️ Could not fetch current brand: $e');
     }
@@ -644,9 +703,11 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       // DEBUG: Log full response
       print('ChatRealtimeNotifier: ✅ API Response received');
       print('ChatRealtimeNotifier:   Status Code: ${response.statusCode}');
-      print('ChatRealtimeNotifier:   Response Type: ${response.data.runtimeType}');
-      print('ChatRealtimeNotifier:   Response Keys: ${response.data is Map ? (response.data as Map).keys.toList() : 'N/A'}');
-      
+      print(
+          'ChatRealtimeNotifier:   Response Type: ${response.data.runtimeType}');
+      print(
+          'ChatRealtimeNotifier:   Response Keys: ${response.data is Map ? (response.data as Map).keys.toList() : 'N/A'}');
+
       // Handle different response formats
       List<dynamic> data;
       if (response.data is List) {
@@ -657,7 +718,8 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
         // Wrapped in {"data": [...]}
         print('ChatRealtimeNotifier:   Format: Wrapped in "data" key');
         data = response.data['data'] as List? ?? [];
-      } else if (response.data is Map && response.data['conversations'] != null) {
+      } else if (response.data is Map &&
+          response.data['conversations'] != null) {
         // Alternative: {"conversations": [...]}
         print('ChatRealtimeNotifier:   Format: Wrapped in "conversations" key');
         data = response.data['conversations'] as List? ?? [];
@@ -673,9 +735,11 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
           .map((e) => ConversationModel.fromJson(e as Map<String, dynamic>))
           .toList();
 
-      print('ChatRealtimeNotifier: ✅ Parsed ${conversations.length} conversations');
+      print(
+          'ChatRealtimeNotifier: ✅ Parsed ${conversations.length} conversations');
       if (conversations.isNotEmpty) {
-        print('ChatRealtimeNotifier:   First conversation: ${conversations.first.customerName} (unread: ${conversations.first.unreadCount})');
+        print(
+            'ChatRealtimeNotifier:   First conversation: ${conversations.first.customerName} (unread: ${conversations.first.unreadCount})');
       }
 
       state = state.copyWith(
@@ -689,9 +753,10 @@ class ChatRealtimeNotifier extends StateNotifier<ChatRealtimeState> {
       print('ChatRealtimeNotifier:   Status Code: ${e.response?.statusCode}');
       print('ChatRealtimeNotifier:   Message: ${e.message}');
       print('ChatRealtimeNotifier:   Response: ${e.response?.data}');
-      
+
       if (e.response?.statusCode == 404) {
-        print('ChatRealtimeNotifier:   ⚠️ 404 - Setting conversations to empty');
+        print(
+            'ChatRealtimeNotifier:   ⚠️ 404 - Setting conversations to empty');
         state = state.copyWith(conversations: [], isLoading: false);
       } else {
         state = state.copyWith(

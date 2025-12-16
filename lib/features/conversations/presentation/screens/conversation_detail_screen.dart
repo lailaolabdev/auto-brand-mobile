@@ -48,22 +48,26 @@ class _ConversationDetailScreenState
   }
 
   @override
+  void deactivate() {
+    // Call this BEFORE dispose to avoid "Cannot use ref after disposed" error
+    print('ConversationDetailScreen: 🔵 DEACTIVATE called - clearing currentConversationId');
+    try {
+      ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
+      ref.read(chatWebSocketServiceProvider).unsubscribe([widget.conversationId]);
+      print('ConversationDetailScreen: ✅ Cleanup complete in deactivate');
+    } catch (e) {
+      print('ConversationDetailScreen: ⚠️ Cleanup error in deactivate: $e');
+    }
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    print('ConversationDetailScreen: 🔴 DISPOSE called for conversation: ${widget.conversationId}');
+    
     _messageController.dispose();
     _scrollController.dispose();
     _typingDebounce?.cancel();
-
-    // Tell provider we're no longer viewing this conversation
-    // Use try-catch in case provider is already disposed
-    try {
-      ref.read(chatRealtimeProvider.notifier).setCurrentConversation(null);
-      ref
-          .read(chatWebSocketServiceProvider)
-          .unsubscribe([widget.conversationId]);
-    } catch (e) {
-      // Provider might already be disposed during app shutdown
-      print('ConversationDetailScreen: Cleanup skipped (provider disposed)');
-    }
 
     super.dispose();
   }

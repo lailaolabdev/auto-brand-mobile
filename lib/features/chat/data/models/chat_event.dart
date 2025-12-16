@@ -71,6 +71,12 @@ class NewMessageEvent extends ChatEvent {
   final String? messageId;
   final String? customerAvatar;
 
+  // Backend's authoritative conversation metadata (Hybrid approach)
+  final int?
+      conversationUnreadCount; // Current unread count for this conversation
+  final int? conversationMessageCount; // Total messages in this conversation
+  final DateTime? conversationLastMessageAt; // Last message timestamp
+
   NewMessageEvent({
     required super.type,
     required super.timestamp,
@@ -81,6 +87,9 @@ class NewMessageEvent extends ChatEvent {
     required this.platform,
     this.messageId,
     this.customerAvatar,
+    this.conversationUnreadCount,
+    this.conversationMessageCount,
+    this.conversationLastMessageAt,
   });
 
   factory NewMessageEvent.fromJson(
@@ -99,6 +108,12 @@ class NewMessageEvent extends ChatEvent {
       platform: data['platform'] as String? ?? 'facebook',
       messageId: data['message_id'] as String?,
       customerAvatar: data['customer_avatar'] as String?,
+      // Parse backend's authoritative counts (Hybrid approach)
+      conversationUnreadCount: data['conversation_unread_count'] as int?,
+      conversationMessageCount: data['conversation_message_count'] as int?,
+      conversationLastMessageAt: data['conversation_last_message_at'] != null
+          ? DateTime.parse(data['conversation_last_message_at'] as String)
+          : null,
     );
   }
 }
