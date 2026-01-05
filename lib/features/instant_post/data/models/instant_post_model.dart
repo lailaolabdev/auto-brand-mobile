@@ -104,6 +104,7 @@ class GenerateContentResponse {
   final String generatedText;
   final List<String> generatedHashtags;
   final String? imageUrl;
+  final List<String> imageUrls; // Support for multiple images
   final String? imageDescription;
   final String status;
 
@@ -112,6 +113,7 @@ class GenerateContentResponse {
     required this.generatedText,
     required this.generatedHashtags,
     this.imageUrl,
+    this.imageUrls = const [],
     this.imageDescription,
     required this.status,
   });
@@ -124,11 +126,20 @@ class GenerateContentResponse {
       }
     }
 
+    // Parse image URLs - support both single and multiple
+    List<String> imageUrls = [];
+    if (json['image_urls'] != null && json['image_urls'] is List) {
+      imageUrls = List<String>.from(json['image_urls']);
+    } else if (json['image_url'] != null && json['image_url'].toString().isNotEmpty) {
+      imageUrls = [json['image_url']];
+    }
+
     return GenerateContentResponse(
       sessionId: json['session_id'] ?? '',
       generatedText: json['generated_text'] ?? '',
       generatedHashtags: hashtags,
       imageUrl: json['image_url'],
+      imageUrls: imageUrls,
       imageDescription: json['image_description'],
       status: json['status'] ?? 'ready',
     );

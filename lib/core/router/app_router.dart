@@ -292,6 +292,9 @@ class AppRouter {
             generatedText: extra?['generatedText'] ?? '',
             generatedHashtags: List<String>.from(extra?['generatedHashtags'] ?? []),
             imageUrl: extra?['imageUrl'],
+            imageUrls: extra?['imageUrls'] != null 
+                ? List<String>.from(extra?['imageUrls']) 
+                : null,
             imageDescription: extra?['imageDescription'],
             connectionId: extra?['connectionId'],
             pageName: extra?['pageName'],

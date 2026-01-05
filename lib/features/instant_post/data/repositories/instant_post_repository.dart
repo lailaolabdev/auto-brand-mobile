@@ -26,14 +26,14 @@ class InstantPostRepository {
   }
 
   /// Generate AI content for instant post
-  /// Supports optional image upload via multipart form data
+  /// Supports multiple image uploads via multipart form data (max 3 images)
   Future<GenerateContentResponse> generateContent({
     required String prompt,
     String platform = 'facebook',
-    File? imageFile,
+    List<File>? imageFiles,
   }) async {
-    // If no image, use simple JSON request
-    if (imageFile == null) {
+    // If no images, use simple JSON request
+    if (imageFiles == null || imageFiles.isEmpty) {
       final response = await _dio.post(
         '/brands/current/instant-post/generate',
         data: {
@@ -44,15 +44,26 @@ class InstantPostRepository {
       return GenerateContentResponse.fromJson(response.data);
     }
 
-    // With image, use multipart form data
+    // With images, use multipart form data
     final formData = FormData.fromMap({
       'prompt': prompt,
       'platform': platform,
-      'image': await MultipartFile.fromFile(
-        imageFile.path,
-        filename: 'instant_post_image.${imageFile.path.split('.').last}',
-      ),
     });
+
+    // Add all images to form data
+    for (int i = 0; i < imageFiles.length; i++) {
+      final file = imageFiles[i];
+      final ext = file.path.split('.').last;
+      formData.files.add(
+        MapEntry(
+          'images', // Use 'images' for multiple files
+          await MultipartFile.fromFile(
+            file.path,
+            filename: 'instant_post_image_$i.$ext',
+          ),
+        ),
+      );
+    }
 
     final response = await _dio.post(
       '/brands/current/instant-post/generate',
@@ -117,4 +128,3 @@ class InstantPostRepository {
     return data.map((json) => InstantPostSession.fromJson(json)).toList();
   }
 }
-

@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 import '../../data/repositories/instant_post_repository.dart';
 import '../../data/models/instant_post_model.dart';
 
-/// Screen for entering instant post prompt
+/// Facebook-style instant post creation screen
 class InstantPostInputScreen extends StatefulWidget {
   const InstantPostInputScreen({super.key});
 
@@ -19,15 +17,16 @@ class InstantPostInputScreen extends StatefulWidget {
 
 class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
   final _repository = InstantPostRepository();
-  final _promptController = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
+  final _textController = TextEditingController();
   final _imagePicker = ImagePicker();
+
+  static const int maxImages = 3;
 
   bool _isLoading = false;
   bool _isCheckingConnection = true;
   ConnectionCheckResponse? _connectionStatus;
-  String _selectedPlatform = 'facebook';
-  File? _selectedImage;
+  final String _selectedPlatform = 'facebook';
+  final List<File> _selectedImages = [];
 
   @override
   void initState() {
@@ -37,9 +36,12 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
 
   @override
   void dispose() {
-    _promptController.dispose();
+    _textController.dispose();
     super.dispose();
   }
+
+  bool get _canPost =>
+      _textController.text.trim().isNotEmpty || _selectedImages.isNotEmpty;
 
   Future<void> _checkConnection() async {
     setState(() => _isCheckingConnection = true);
@@ -63,67 +65,129 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
     }
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImages() async {
+    if (_selectedImages.length >= maxImages) {
+      AppSnackBar.showWarning(context, 'Maximum $maxImages images allowed');
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera),
-              title: const Text('Take a Photo'),
-              onTap: () {
-                Navigator.pop(context);
-                _getImage(ImageSource.camera);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text('Choose from Gallery'),
-              onTap: () {
-                Navigator.pop(context);
-                _getImage(ImageSource.gallery);
-              },
-            ),
-            if (_selectedImage != null)
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
               ListTile(
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text('Remove Image', style: TextStyle(color: Colors.red)),
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.photo_library, color: Colors.blue),
+                ),
+                title: const Text('Photo Library'),
+                subtitle: Text('Select up to ${maxImages - _selectedImages.length} photos'),
                 onTap: () {
                   Navigator.pop(context);
-                  setState(() => _selectedImage = null);
+                  _getImagesFromGallery();
                 },
               ),
-          ],
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.camera_alt, color: Colors.green),
+                ),
+                title: const Text('Camera'),
+                subtitle: const Text('Take a photo'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _getImageFromCamera();
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Future<void> _getImage(ImageSource source) async {
+  Future<void> _getImagesFromGallery() async {
     try {
-      final pickedFile = await _imagePicker.pickImage(
-        source: source,
+      final remaining = maxImages - _selectedImages.length;
+      final pickedFiles = await _imagePicker.pickMultiImage(
         maxWidth: 1920,
         maxHeight: 1920,
         imageQuality: 85,
+        limit: remaining,
       );
-      if (pickedFile != null) {
+
+      if (pickedFiles.isNotEmpty) {
         setState(() {
-          _selectedImage = File(pickedFile.path);
+          for (var file in pickedFiles) {
+            if (_selectedImages.length < maxImages) {
+              _selectedImages.add(File(file.path));
+            }
+          }
         });
       }
     } catch (e) {
-      print('Error picking image: $e');
+      print('Error picking images: $e');
       if (mounted) {
-        AppSnackBar.showError(context, 'Failed to pick image');
+        AppSnackBar.showError(context, 'Failed to pick images');
       }
     }
   }
 
+  Future<void> _getImageFromCamera() async {
+    try {
+      final pickedFile = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+
+      if (pickedFile != null && _selectedImages.length < maxImages) {
+        setState(() {
+          _selectedImages.add(File(pickedFile.path));
+        });
+      }
+    } catch (e) {
+      print('Error taking photo: $e');
+      if (mounted) {
+        AppSnackBar.showError(context, 'Failed to take photo');
+      }
+    }
+  }
+
+  void _removeImage(int index) {
+    setState(() {
+      _selectedImages.removeAt(index);
+    });
+  }
+
   Future<void> _generateContent() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_canPost) return;
 
     if (_connectionStatus?.connected != true) {
       _showConnectDialog();
@@ -134,13 +198,12 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
 
     try {
       final response = await _repository.generateContent(
-        prompt: _promptController.text.trim(),
+        prompt: _textController.text.trim(),
         platform: _selectedPlatform,
-        imageFile: _selectedImage, // Include selected image
+        imageFiles: _selectedImages.isNotEmpty ? _selectedImages : null,
       );
 
       if (mounted) {
-        // Navigate to preview screen with generated content
         context.push(
           '/instant-post/preview',
           extra: {
@@ -148,6 +211,7 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
             'generatedText': response.generatedText,
             'generatedHashtags': response.generatedHashtags,
             'imageUrl': response.imageUrl,
+            'imageUrls': response.imageUrls,
             'imageDescription': response.imageDescription,
             'connectionId': _connectionStatus?.connectionId,
             'pageName': _connectionStatus?.pageName,
@@ -160,11 +224,9 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
         final errorData = e.response?.data;
         final errorMessage = errorData?['error'] ?? 'Failed to generate content';
 
-        // Check if requires connection
         if (errorData?['requires_connect'] == true) {
           _showConnectDialog();
         } else {
-          // Show error dialog for better visibility
           _showErrorDialog(errorMessage, e.response?.statusCode ?? 500);
         }
       }
@@ -179,10 +241,23 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Connect Facebook Page'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1877F2).withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.facebook, color: Color(0xFF1877F2)),
+            ),
+            const SizedBox(width: 12),
+            const Text('Connect Page'),
+          ],
+        ),
         content: const Text(
-          'To use Instant Post, you need to connect your Facebook Page first.\n\n'
-          'Would you like to connect now?',
+          'Connect your Facebook Page to start posting.',
         ),
         actions: [
           TextButton(
@@ -194,7 +269,11 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
               Navigator.pop(context);
               context.push('/connect-accounts');
             },
-            child: const Text('Connect Now'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1877F2),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Connect'),
           ),
         ],
       ),
@@ -202,58 +281,43 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
   }
 
   void _showErrorDialog(String errorMessage, int statusCode) {
-    // Parse error message for user-friendly display
-    String title = 'Generation Failed';
+    String title = 'Something went wrong';
     String message = errorMessage;
     IconData icon = Icons.error_outline;
-    Color iconColor = AppColors.error;
+    Color iconColor = Colors.red;
 
-    // Check for quota/rate limit errors
-    if (errorMessage.contains('quota') || 
-        errorMessage.contains('429') || 
-        errorMessage.contains('rate limit') ||
-        errorMessage.contains('exceeded')) {
-      title = 'AI Service Busy';
-      message = 'The AI service has reached its usage limit. Please try again in a few minutes.\n\nIf this persists, the service quota may need to be upgraded.';
+    if (errorMessage.contains('quota') ||
+        errorMessage.contains('429') ||
+        errorMessage.contains('rate limit')) {
+      title = 'Please try again';
+      message = 'The AI service is temporarily busy. Try again in a moment.';
       icon = Icons.hourglass_empty;
-      iconColor = AppColors.warning;
-    } else if (statusCode == 500) {
-      title = 'Server Error';
-      message = 'Something went wrong on our servers. Please try again later.\n\nIf the problem persists, contact support.';
-    } else if (statusCode == 503) {
-      title = 'Service Unavailable';
-      message = 'The AI service is temporarily unavailable. Please try again in a few minutes.';
-      icon = Icons.cloud_off;
+      iconColor = Colors.orange;
     }
 
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(icon, color: iconColor, size: 28),
+            Icon(icon, color: iconColor),
             const SizedBox(width: 12),
-            Expanded(child: Text(title)),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 18))),
           ],
         ),
-        content: Text(
-          message,
-          style: AppTextStyles.body.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('OK'),
           ),
-          ElevatedButton.icon(
+          ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
-              _generateContent(); // Retry
+              _generateContent();
             },
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Try Again'),
+            child: const Text('Try Again'),
           ),
         ],
       ),
@@ -263,251 +327,145 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        title: const Text('Instant Post'),
-        leading: IconButton(
-          icon: const Icon(Icons.close),
-          onPressed: () => context.pop(),
-        ),
-      ),
+      backgroundColor: Colors.white,
+      appBar: _buildAppBar(),
       body: _isCheckingConnection
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header with icon
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.auto_awesome,
-                          size: 48,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+          : Column(
+              children: [
+                // Not connected banner
+                if (_connectionStatus?.connected != true) _buildConnectBanner(),
 
-                    // Title
-                    Center(
-                      child: Text(
-                        'Create AI-Powered Post',
-                        style: AppTextStyles.h2,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Text(
-                        'Describe what you want to post and our AI will\ngenerate engaging content for you',
-                        style: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Page info row
+                        _buildPageInfoRow(),
 
-                    // Connection Status
-                    _buildConnectionStatus(),
-                    const SizedBox(height: 24),
+                        // Text input area
+                        _buildTextInput(),
 
-                    // Platform Selector (currently only Facebook)
-                    Text(
-                      'Platform',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                        // Selected images preview
+                        if (_selectedImages.isNotEmpty) _buildImageGrid(),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    _buildPlatformSelector(),
-                    const SizedBox(height: 24),
-
-                    // Image Picker
-                    Text(
-                      'Add Image (Optional)',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildImagePicker(),
-                    const SizedBox(height: 24),
-
-                    // Prompt Input
-                    Text(
-                      'What do you want to post about?',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _promptController,
-                      maxLines: 5,
-                      maxLength: 500,
-                      decoration: InputDecoration(
-                        hintText:
-                            'e.g., "Promote our new iced coffee for summer, make it look refreshing and appealing to young customers"',
-                        hintStyle: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary.withOpacity(0.5),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        filled: true,
-                        fillColor: AppColors.surface,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please describe what you want to post';
-                        }
-                        if (value.trim().length < 10) {
-                          return 'Please provide more details (at least 10 characters)';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Example prompts
-                    Text(
-                      'Example prompts:',
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildExamplePrompts(),
-                    const SizedBox(height: 32),
-
-                    // Generate Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton.icon(
-                        onPressed: _isLoading ? null : _generateContent,
-                        icon: _isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.auto_awesome),
-                        label: Text(
-                          _isLoading ? 'Generating...' : 'Generate Content',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
+                  ),
                 ),
-              ),
+
+                // Bottom toolbar
+                _buildBottomToolbar(),
+              ],
             ),
     );
   }
 
-  Widget _buildConnectionStatus() {
-    final isConnected = _connectionStatus?.connected ?? false;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isConnected
-            ? AppColors.success.withOpacity(0.1)
-            : AppColors.warning.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isConnected
-              ? AppColors.success.withOpacity(0.3)
-              : AppColors.warning.withOpacity(0.3),
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: Colors.white,
+      elevation: 0,
+      leading: IconButton(
+        icon: const Icon(Icons.close, color: Colors.black87),
+        onPressed: () => context.pop(),
+      ),
+      title: const Text(
+        'Create post',
+        style: TextStyle(
+          color: Colors.black87,
+          fontWeight: FontWeight.w600,
+          fontSize: 18,
         ),
       ),
+      centerTitle: true,
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: TextButton(
+            onPressed: _canPost && !_isLoading ? _generateContent : null,
+            style: TextButton.styleFrom(
+              backgroundColor:
+                  _canPost ? const Color(0xFF1877F2) : Colors.grey[300],
+              foregroundColor: _canPost ? Colors.white : Colors.grey[600],
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    'Next',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+          ),
+        ),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(
+          height: 1,
+          color: Colors.grey[200],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConnectBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      color: Colors.orange[50],
       child: Row(
         children: [
-          Icon(
-            isConnected ? Icons.check_circle : Icons.warning_amber,
-            color: isConnected ? AppColors.success : AppColors.warning,
-          ),
+          Icon(Icons.info_outline, color: Colors.orange[700], size: 20),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isConnected
-                      ? 'Connected to ${_connectionStatus?.pageName ?? "Facebook Page"}'
-                      : 'Facebook Page not connected',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (!isConnected) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Connect your page to use Instant Post',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              'Connect your Facebook Page to post',
+              style: TextStyle(color: Colors.orange[900], fontSize: 13),
             ),
           ),
-          if (!isConnected)
-            TextButton(
-              onPressed: () => context.push('/connect-accounts'),
-              child: const Text('Connect'),
+          TextButton(
+            onPressed: () => context.push('/connect-accounts'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: Size.zero,
             ),
+            child: const Text('Connect'),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildPlatformSelector() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.divider),
-      ),
+  Widget _buildPageInfoRow() {
+    return Padding(
+      padding: const EdgeInsets.all(16),
       child: Row(
         children: [
+          // Page avatar
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
+              shape: BoxShape.circle,
               color: const Color(0xFF1877F2).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: const Color(0xFF1877F2).withOpacity(0.3),
+                width: 2,
+              ),
             ),
             child: const Icon(
               Icons.facebook,
               color: Color(0xFF1877F2),
-              size: 24,
+              size: 28,
             ),
           ),
           const SizedBox(width: 12),
@@ -516,172 +474,353 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Facebook',
-                  style: AppTextStyles.bodyMedium.copyWith(
+                  _connectionStatus?.pageName ?? 'Facebook Page',
+                  style: const TextStyle(
                     fontWeight: FontWeight.w600,
+                    fontSize: 15,
                   ),
                 ),
-                Text(
-                  'Post to your Facebook Page',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[100],
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.public, size: 12, color: Colors.grey[700]),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Public',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[700],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
-          Icon(
-            Icons.check_circle,
-            color: AppColors.primary,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildImagePicker() {
-    return GestureDetector(
-      onTap: _pickImage,
-      child: Container(
-        height: _selectedImage != null ? 200 : 120,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: _selectedImage != null ? AppColors.primary : AppColors.divider,
-            width: _selectedImage != null ? 2 : 1,
+  Widget _buildTextInput() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: TextField(
+        controller: _textController,
+        maxLines: null,
+        minLines: 3,
+        style: const TextStyle(fontSize: 18),
+        decoration: InputDecoration(
+          hintText: "What's on your mind?",
+          hintStyle: TextStyle(
+            color: Colors.grey[400],
+            fontSize: 18,
           ),
+          border: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
         ),
-        child: _selectedImage != null
-            ? Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      _selectedImage!,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Row(
-                      children: [
-                        // Change image button
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black54,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.edit, color: Colors.white, size: 20),
-                            onPressed: _pickImage,
-                            tooltip: 'Change image',
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        // Remove image button
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black54,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white, size: 20),
-                            onPressed: () => setState(() => _selectedImage = null),
-                            tooltip: 'Remove image',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.success,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check, color: Colors.white, size: 14),
-                          SizedBox(width: 4),
-                          Text(
-                            'Image selected',
-                            style: TextStyle(color: Colors.white, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.add_photo_alternate_outlined,
-                    size: 40,
-                    color: AppColors.textSecondary,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Tap to add an image',
-                    style: AppTextStyles.body.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Or leave empty to use AI-generated image',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary.withOpacity(0.7),
-                    ),
-                  ),
-                ],
-              ),
+        onChanged: (_) => setState(() {}),
       ),
     );
   }
 
-  Widget _buildExamplePrompts() {
-    final examples = [
-      'Promote a weekend sale with 20% off all items',
-      'Share behind-the-scenes of our kitchen',
-      'Announce our new product launch',
-      'Thank our customers for their support',
-    ];
+  Widget _buildImageGrid() {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final imageCount = _selectedImages.length;
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: examples.map((example) {
-        return InkWell(
-          onTap: () {
-            _promptController.text = example;
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.divider),
-            ),
-            child: Text(
-              example,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
+          if (imageCount == 1) {
+            return _buildSingleImage(constraints.maxWidth);
+          } else if (imageCount == 2) {
+            return _buildTwoImages(constraints.maxWidth);
+          } else {
+            return _buildThreeImages(constraints.maxWidth);
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _buildSingleImage(double width) {
+    return Stack(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.file(
+            _selectedImages[0],
+            width: width,
+            height: width * 0.75,
+            fit: BoxFit.cover,
           ),
-        );
-      }).toList(),
+        ),
+        _buildRemoveButton(0),
+      ],
+    );
+  }
+
+  Widget _buildTwoImages(double width) {
+    final imageSize = (width - 4) / 2;
+    return Row(
+      children: [
+        Expanded(
+          child: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(12),
+                  bottomLeft: Radius.circular(12),
+                ),
+                child: Image.file(
+                  _selectedImages[0],
+                  height: imageSize,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              _buildRemoveButton(0),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  topRight: Radius.circular(12),
+                  bottomRight: Radius.circular(12),
+                ),
+                child: Image.file(
+                  _selectedImages[1],
+                  height: imageSize,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              _buildRemoveButton(1),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildThreeImages(double width) {
+    final smallSize = (width - 4) / 2;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Left large image
+        Expanded(
+          child: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(12),
+                  bottomLeft: Radius.circular(12),
+                ),
+                child: Image.file(
+                  _selectedImages[0],
+                  height: smallSize * 2 + 4,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              _buildRemoveButton(0),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        // Right column with 2 images
+        Expanded(
+          child: Column(
+            children: [
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.only(
+                      topRight: Radius.circular(12),
+                    ),
+                    child: Image.file(
+                      _selectedImages[1],
+                      height: smallSize,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  _buildRemoveButton(1),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.only(
+                      bottomRight: Radius.circular(12),
+                    ),
+                    child: Image.file(
+                      _selectedImages[2],
+                      height: smallSize,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  _buildRemoveButton(2),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRemoveButton(int index) {
+    return Positioned(
+      top: 8,
+      right: 8,
+      child: GestureDetector(
+        onTap: () => _removeImage(index),
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: const BoxDecoration(
+            color: Colors.black54,
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.close,
+            color: Colors.white,
+            size: 18,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomToolbar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Colors.grey[200]!)),
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              _buildToolbarButton(
+                icon: Icons.photo_library_outlined,
+                label: 'Photo',
+                color: Colors.green,
+                onTap: _pickImages,
+                badge: _selectedImages.isNotEmpty
+                    ? '${_selectedImages.length}/$maxImages'
+                    : null,
+              ),
+              _buildToolbarButton(
+                icon: Icons.auto_awesome,
+                label: 'AI Generate',
+                color: Colors.purple,
+                onTap: () {
+                  // Placeholder for future AI image generation
+                  AppSnackBar.showInfo(
+                    context,
+                    'AI will generate content based on your text',
+                  );
+                },
+              ),
+              _buildToolbarButton(
+                icon: Icons.tag,
+                label: 'Hashtags',
+                color: Colors.blue,
+                onTap: () {
+                  AppSnackBar.showInfo(
+                    context,
+                    'AI will generate relevant hashtags',
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolbarButton({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+    String? badge,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, color: color, size: 26),
+                  if (badge != null)
+                    Positioned(
+                      top: -6,
+                      right: -10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: Colors.grey[700],
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
-
