@@ -438,6 +438,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ),
         ],
       ),
+      // Floating Action Button for Instant Post
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/instant-post'),
+        icon: const Icon(Icons.bolt),
+        label: const Text('Instant Post'),
+        backgroundColor: AppColors.secondary,
+        foregroundColor: Colors.white,
+      ),
     );
   }
 

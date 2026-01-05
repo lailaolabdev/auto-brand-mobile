@@ -174,6 +174,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
+      // Instant Post FAB
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          if (_currentBrandId.isEmpty) {
+            AppSnackBar.showError(context, 'Please select a brand first');
+            return;
+          }
+          context.push('/instant-post/input');
+        },
+        backgroundColor: AppColors.secondary,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.flash_on),
+        label: const Text('Instant Post'),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

@@ -32,6 +32,9 @@ import '../../features/content_planning/presentation/screens/review_confirm_scre
 import '../../features/content_planning/presentation/screens/generating_screen.dart';
 import '../../features/content_planning/presentation/screens/success_screen.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
+import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
+import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
+import '../../features/instant_post/presentation/screens/instant_post_success_screen.dart';
 import '../storage/secure_storage.dart';
 import '../theme/app_colors.dart';
 
@@ -272,6 +275,38 @@ class AppRouter {
         builder: (context, state) {
           final postId = state.pathParameters['id'] ?? '';
           return PostDetailScreen(postId: postId);
+        },
+      ),
+
+      // Instant Post Routes (Quick AI content generation and posting)
+      GoRoute(
+        path: '/instant-post/input',
+        builder: (context, state) => const InstantPostInputScreen(),
+      ),
+      GoRoute(
+        path: '/instant-post/preview',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return InstantPostPreviewScreen(
+            sessionId: extra?['sessionId'] ?? '',
+            generatedText: extra?['generatedText'] ?? '',
+            generatedHashtags: List<String>.from(extra?['generatedHashtags'] ?? []),
+            imageUrl: extra?['imageUrl'],
+            imageDescription: extra?['imageDescription'],
+            connectionId: extra?['connectionId'],
+            pageName: extra?['pageName'],
+          );
+        },
+      ),
+      GoRoute(
+        path: '/instant-post/success',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return InstantPostSuccessScreen(
+            postUrl: extra?['postUrl'],
+            externalPostId: extra?['externalPostId'],
+            pageName: extra?['pageName'],
+          );
         },
       ),
 
