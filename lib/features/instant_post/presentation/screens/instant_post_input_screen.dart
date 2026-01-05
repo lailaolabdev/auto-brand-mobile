@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
@@ -19,11 +21,13 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
   final _repository = InstantPostRepository();
   final _promptController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  final _imagePicker = ImagePicker();
 
   bool _isLoading = false;
   bool _isCheckingConnection = true;
   ConnectionCheckResponse? _connectionStatus;
   String _selectedPlatform = 'facebook';
+  File? _selectedImage;
 
   @override
   void initState() {
@@ -59,6 +63,65 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
     }
   }
 
+  Future<void> _pickImage() async {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera),
+              title: const Text('Take a Photo'),
+              onTap: () {
+                Navigator.pop(context);
+                _getImage(ImageSource.camera);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text('Choose from Gallery'),
+              onTap: () {
+                Navigator.pop(context);
+                _getImage(ImageSource.gallery);
+              },
+            ),
+            if (_selectedImage != null)
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: const Text('Remove Image', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _selectedImage = null);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _getImage(ImageSource source) async {
+    try {
+      final pickedFile = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+      if (pickedFile != null) {
+        setState(() {
+          _selectedImage = File(pickedFile.path);
+        });
+      }
+    } catch (e) {
+      print('Error picking image: $e');
+      if (mounted) {
+        AppSnackBar.showError(context, 'Failed to pick image');
+      }
+    }
+  }
+
   Future<void> _generateContent() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -73,6 +136,7 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
       final response = await _repository.generateContent(
         prompt: _promptController.text.trim(),
         platform: _selectedPlatform,
+        imageFile: _selectedImage, // Include selected image
       );
 
       if (mounted) {
@@ -269,6 +333,17 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
                     _buildPlatformSelector(),
                     const SizedBox(height: 24),
 
+                    // Image Picker
+                    Text(
+                      'Add Image (Optional)',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildImagePicker(),
+                    const SizedBox(height: 24),
+
                     // Prompt Input
                     Text(
                       'What do you want to post about?',
@@ -460,6 +535,115 @@ class _InstantPostInputScreenState extends State<InstantPostInputScreen> {
             color: AppColors.primary,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildImagePicker() {
+    return GestureDetector(
+      onTap: _pickImage,
+      child: Container(
+        height: _selectedImage != null ? 200 : 120,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: _selectedImage != null ? AppColors.primary : AppColors.divider,
+            width: _selectedImage != null ? 2 : 1,
+          ),
+        ),
+        child: _selectedImage != null
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      _selectedImage!,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Row(
+                      children: [
+                        // Change image button
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: IconButton(
+                            icon: const Icon(Icons.edit, color: Colors.white, size: 20),
+                            onPressed: _pickImage,
+                            tooltip: 'Change image',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // Remove image button
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white, size: 20),
+                            onPressed: () => setState(() => _selectedImage = null),
+                            tooltip: 'Remove image',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.success,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check, color: Colors.white, size: 14),
+                          SizedBox(width: 4),
+                          Text(
+                            'Image selected',
+                            style: TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 40,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tap to add an image',
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Or leave empty to use AI-generated image',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary.withOpacity(0.7),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import '../../../../core/network/dio_client.dart';
 import '../models/instant_post_model.dart';
@@ -25,16 +26,40 @@ class InstantPostRepository {
   }
 
   /// Generate AI content for instant post
+  /// Supports optional image upload via multipart form data
   Future<GenerateContentResponse> generateContent({
     required String prompt,
     String platform = 'facebook',
+    File? imageFile,
   }) async {
+    // If no image, use simple JSON request
+    if (imageFile == null) {
+      final response = await _dio.post(
+        '/brands/current/instant-post/generate',
+        data: {
+          'prompt': prompt,
+          'platform': platform,
+        },
+      );
+      return GenerateContentResponse.fromJson(response.data);
+    }
+
+    // With image, use multipart form data
+    final formData = FormData.fromMap({
+      'prompt': prompt,
+      'platform': platform,
+      'image': await MultipartFile.fromFile(
+        imageFile.path,
+        filename: 'instant_post_image.${imageFile.path.split('.').last}',
+      ),
+    });
+
     final response = await _dio.post(
       '/brands/current/instant-post/generate',
-      data: {
-        'prompt': prompt,
-        'platform': platform,
-      },
+      data: formData,
+      options: Options(
+        contentType: 'multipart/form-data',
+      ),
     );
     return GenerateContentResponse.fromJson(response.data);
   }
