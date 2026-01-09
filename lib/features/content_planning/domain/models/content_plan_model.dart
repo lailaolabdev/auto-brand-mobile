@@ -1,5 +1,6 @@
 class ContentPlan {
   final String? planId;
+  final List<String> selectedProductIds; // NEW: Selected products for content
   final List<String> goals;
   final List<String> themes;
   final String targetAudience;
@@ -12,6 +13,7 @@ class ContentPlan {
 
   ContentPlan({
     this.planId,
+    this.selectedProductIds = const [],
     required this.goals,
     required this.themes,
     required this.targetAudience,
@@ -26,6 +28,7 @@ class ContentPlan {
   factory ContentPlan.fromJson(Map<String, dynamic> json) {
     return ContentPlan(
       planId: json['plan_id'],
+      selectedProductIds: List<String>.from(json['selected_product_ids'] ?? []),
       goals: List<String>.from(json['goals'] ?? []),
       themes: List<String>.from(json['content_themes'] ?? []),
       targetAudience: json['target_audience'] ?? '',
@@ -44,6 +47,7 @@ class ContentPlan {
   Map<String, dynamic> toJson() {
     return {
       if (planId != null) 'plan_id': planId,
+      if (selectedProductIds.isNotEmpty) 'selected_product_ids': selectedProductIds,
       'goals': goals,
       'content_themes': themes,
       'target_audience': targetAudience,

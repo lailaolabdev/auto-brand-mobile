@@ -7,27 +7,45 @@ import '../../data/constants/goals_data.dart';
 import '../../data/constants/themes_data.dart';
 
 class ReviewConfirmScreen extends StatelessWidget {
+  final List<String> selectedProductIds;
   final List<String> goals;
   final List<String> themes;
   final String audience;
   final List<String> times;
   final ContentPackage package;
+  final double price;
+  final bool isFreeTriel;
+  final String currency;
+  final String currencySymbol;
 
   const ReviewConfirmScreen({
     super.key,
+    this.selectedProductIds = const [],
     required this.goals,
     required this.themes,
     required this.audience,
     required this.times,
     required this.package,
+    this.price = 0,
+    this.isFreeTriel = false,
+    this.currency = 'LAK',
+    this.currencySymbol = '₭',
   });
 
   String _getGoalTitle(String goalId) {
-    return businessGoals.firstWhere((g) => g.id == goalId).title;
+    try {
+      return businessGoals.firstWhere((g) => g.id == goalId).title;
+    } catch (e) {
+      return goalId;
+    }
   }
 
   String _getThemeTitle(String themeId) {
-    return contentThemes.firstWhere((t) => t.id == themeId).title;
+    try {
+      return contentThemes.firstWhere((t) => t.id == themeId).title;
+    } catch (e) {
+      return themeId;
+    }
   }
 
   String _formatTime(String time) {
@@ -43,106 +61,183 @@ class ReviewConfirmScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
-        title: const Text('Review & Confirm'),
+        title: const Text('Review Plan'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(4),
+          child: _buildProgressBar(4, 4),
+        ),
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Text(
-                  'Review your content plan',
-                  style: AppTextStyles.h2,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Check everything before we generate',
-                  style: AppTextStyles.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Plan Summary Card
+                  _buildPlanSummaryCard(),
+                  const SizedBox(height: 20),
 
-                // Package Card
-                Card(
-                  color: AppColors.primary.withOpacity(0.1),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Text(
-                          package.icon,
-                          style: const TextStyle(fontSize: 48),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${package.name} Package',
-                          style: AppTextStyles.h2,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${package.postsCount} Posts • ${package.durationDays} Days',
-                          style: AppTextStyles.body.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          package.price,
-                          style: AppTextStyles.h1.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
+                  // Details sections
+                  if (selectedProductIds.isNotEmpty)
+                    _buildDetailRow(
+                      Icons.inventory_2_outlined,
+                      'Products',
+                      '${selectedProductIds.length} product${selectedProductIds.length == 1 ? '' : 's'} selected',
+                    ),
+
+                  _buildDetailRow(
+                    Icons.flag_outlined,
+                    'Goals',
+                    goals.map(_getGoalTitle).join(', '),
+                  ),
+
+                  _buildDetailRow(
+                    Icons.palette_outlined,
+                    'Content Themes',
+                    themes.map(_getThemeTitle).join(', '),
+                  ),
+
+                  _buildDetailRow(
+                    Icons.schedule_outlined,
+                    'Posting Times',
+                    times.map(_formatTime).join(' • '),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // What's included
+                  Text(
+                    "What's included",
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                const SizedBox(height: 24),
-
-                // Details
-                _buildSection(
-                  'Business Goals',
-                  goals.map(_getGoalTitle).toList(),
-                ),
-                _buildSection(
-                  'Content Themes',
-                  themes.map(_getThemeTitle).toList(),
-                ),
-                _buildInfoSection(
-                  'Target Audience',
-                  audience,
-                ),
-                _buildSection(
-                  'Posting Times',
-                  times.map(_formatTime).toList(),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  ...package.features.map((feature) => 
+                    _buildFeatureItem(feature)),
+                ],
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                ElevatedButton(
-                  onPressed: () {
-                    context.push(
-                      '/content-planning/generating',
-                      extra: {
-                        'goals': goals,
-                        'themes': themes,
-                        'audience': audience,
-                        'times': times,
-                        'package': package,
-                      },
-                    );
-                  },
-                  child: const Text('Generate Content →'),
+
+          // Bottom section with pricing and button
+          _buildBottomSection(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlanSummaryCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isFreeTriel
+              ? [AppColors.success.withOpacity(0.1), AppColors.success.withOpacity(0.05)]
+              : [AppColors.primary.withOpacity(0.1), AppColors.primary.withOpacity(0.05)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isFreeTriel 
+              ? AppColors.success.withOpacity(0.3) 
+              : AppColors.primary.withOpacity(0.3),
+        ),
+      ),
+      child: Column(
+        children: [
+          if (isFreeTriel)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: AppColors.success,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '🎉 FREE TRIAL',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
                 ),
-                const SizedBox(height: 12),
-                TextButton(
-                  onPressed: () => context.pop(),
-                  child: const Text('← Edit Package'),
+              ),
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                package.icon,
+                style: const TextStyle(fontSize: 40),
+              ),
+              const SizedBox(width: 16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${package.postsCount} Posts',
+                    style: AppTextStyles.h1.copyWith(
+                      color: isFreeTriel ? AppColors.success : AppColors.primary,
+                    ),
+                  ),
+                  Text(
+                    'for ${package.durationDays} days',
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              icon,
+              color: AppColors.primary,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: AppTextStyles.body,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -152,71 +247,144 @@ class ReviewConfirmScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSection(String title, List<String> items) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: AppTextStyles.bodyMedium.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+  Widget _buildFeatureItem(String feature) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.check_circle,
+            size: 18,
+            color: AppColors.success,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              feature,
+              style: AppTextStyles.body,
             ),
-            const SizedBox(height: 12),
-            ...items.map(
-              (item) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline,
-                      size: 18,
-                      color: AppColors.success,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item,
-                        style: AppTextStyles.body,
-                      ),
-                    ),
-                  ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomSection(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 10,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Price row
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Total',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  isFreeTriel ? 'FREE' : package.price,
+                  style: AppTextStyles.h2.copyWith(
+                    color: isFreeTriel ? AppColors.success : AppColors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Action button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  if (isFreeTriel) {
+                    // Free trial - go directly to generate
+                    context.push(
+                      '/content-planning/generating',
+                      extra: {
+                        'selectedProductIds': selectedProductIds,
+                        'goals': goals,
+                        'themes': themes,
+                        'audience': audience,
+                        'times': times,
+                        'package': package,
+                      },
+                    );
+                  } else {
+                    // Paid plan - go to payment
+                    context.push(
+                      '/content-planning/payment',
+                      extra: {
+                        'selectedProductIds': selectedProductIds,
+                        'goals': goals,
+                        'themes': themes,
+                        'audience': audience,
+                        'times': times,
+                        'package': package,
+                        'price': price,
+                        'currency': currency,
+                        'currencySymbol': currencySymbol,
+                      },
+                    );
+                  }
+                },
+                icon: Icon(isFreeTriel ? Icons.auto_awesome : Icons.payment),
+                label: Text(
+                  isFreeTriel ? 'Start Free Trial' : 'Continue to Payment',
+                ),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  backgroundColor: isFreeTriel ? AppColors.success : AppColors.primary,
                 ),
               ),
             ),
+
+            if (isFreeTriel) ...[
+              const SizedBox(height: 8),
+              Text(
+                'No credit card required',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildInfoSection(String title, String content) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: AppTextStyles.bodyMedium.copyWith(
-                fontWeight: FontWeight.w600,
+  Widget _buildProgressBar(int current, int total) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: List.generate(total, (index) {
+          return Expanded(
+            child: Container(
+              margin: EdgeInsets.only(right: index < total - 1 ? 8 : 0),
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              content,
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
+          );
+        }),
       ),
     );
   }

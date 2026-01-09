@@ -2,9 +2,141 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../data/models/brand_setup_model.dart';
+import '../../data/repositories/brand_setup_repository.dart';
+import '../widgets/setup_prompt_bottom_sheet.dart';
 
-class PlanningIntroScreen extends StatelessWidget {
+class PlanningIntroScreen extends StatefulWidget {
   const PlanningIntroScreen({super.key});
+
+  @override
+  State<PlanningIntroScreen> createState() => _PlanningIntroScreenState();
+}
+
+class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
+  final BrandSetupRepository _repository = BrandSetupRepository();
+
+  bool _isCheckingSetup = false;
+  BrandSetupStatus? _setupStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pre-fetch setup status in background
+    _prefetchSetupStatus();
+  }
+
+  Future<void> _prefetchSetupStatus() async {
+    try {
+      final status = await _repository.getSetupStatus();
+      if (mounted) {
+        setState(() => _setupStatus = status);
+      }
+    } catch (e) {
+      // Ignore prefetch errors, will check again on start
+      print('Prefetch setup status failed: $e');
+    }
+  }
+
+  Future<void> _startPlanning() async {
+    setState(() => _isCheckingSetup = true);
+
+    try {
+      // Get setup status (use cached if available)
+      final status = _setupStatus ?? await _repository.getSetupStatus();
+
+      if (!mounted) return;
+
+      // Check for missing setup items and show prompts
+      bool shouldContinue = true;
+
+      // Check 1: Products (recommended)
+      if (status.needsProducts) {
+        final result = await SetupPromptBottomSheet.show(
+          context,
+          SetupPromptType.products,
+        );
+
+        if (result == SetupPromptResult.addNow) {
+          // Navigate to add products
+          if (mounted) {
+            final added = await context.push('/products/new');
+            if (added == true) {
+              // Refresh status and continue
+              await _prefetchSetupStatus();
+            }
+          }
+          shouldContinue = false;
+        } else if (result == SetupPromptResult.cancel || result == null) {
+          shouldContinue = false;
+        }
+        // If skip, continue with planning
+      }
+
+      if (!shouldContinue) {
+        setState(() => _isCheckingSetup = false);
+        return;
+      }
+
+      // Check 2: Logo (optional but recommended)
+      if (status.needsLogo) {
+        final result = await SetupPromptBottomSheet.show(
+          context,
+          SetupPromptType.logo,
+        );
+
+        if (result == SetupPromptResult.addNow) {
+          // Navigate to upload logo
+          if (mounted) {
+            // Get brand ID for logo upload
+            await context.push('/brand/current/edit');
+          }
+          shouldContinue = false;
+        } else if (result == SetupPromptResult.cancel || result == null) {
+          shouldContinue = false;
+        }
+        // If skip, continue
+      }
+
+      if (!shouldContinue) {
+        setState(() => _isCheckingSetup = false);
+        return;
+      }
+
+      // All checks passed or skipped - proceed to product selection if has products
+      if (!mounted) return;
+
+      if (status.hasProducts && status.products.length > 1) {
+        // Multiple products - show selection screen
+        context.push('/content-planning/products');
+      } else if (status.hasProducts && status.products.length == 1) {
+        // Single product - auto-select and go to goals
+        context.push(
+          '/content-planning/goals',
+          extra: {'selectedProductIds': [status.products.first.id]},
+        );
+      } else {
+        // No products - go directly to goals
+        context.push(
+          '/content-planning/goals',
+          extra: {'selectedProductIds': <String>[]},
+        );
+      }
+    } catch (e) {
+      print('Error checking setup: $e');
+      // On error, proceed to goals anyway
+      if (mounted) {
+        context.push(
+          '/content-planning/goals',
+          extra: {'selectedProductIds': <String>[]},
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingSetup = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,18 +151,46 @@ class PlanningIntroScreen extends StatelessWidget {
                 child: Column(
                   children: [
                     const SizedBox(height: 40),
-                    // Illustration placeholder
+                    // Illustration
                     Container(
                       width: 160,
                       height: 160,
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.1),
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.primary.withOpacity(0.1),
+                            AppColors.primary.withOpacity(0.05),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 80,
-                        color: AppColors.primary,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome,
+                            size: 70,
+                            color: AppColors.primary,
+                          ),
+                          Positioned(
+                            bottom: 30,
+                            right: 30,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppColors.success,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.calendar_today,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 32),
@@ -52,11 +212,39 @@ class PlanningIntroScreen extends StatelessWidget {
                     const SizedBox(height: 40),
 
                     // Benefits list
-                    _buildBenefit('📅', 'Complete content calendar'),
-                    _buildBenefit('✍️', 'AI-written captions'),
-                    _buildBenefit('🎨', 'Image suggestions'),
-                    _buildBenefit('⏰', 'Automated scheduling'),
+                    _buildBenefit(Icons.calendar_month, 'Complete content calendar'),
+                    _buildBenefit(Icons.edit_note, 'AI-written captions'),
+                    _buildBenefit(Icons.image_outlined, 'AI-generated images'),
+                    _buildBenefit(Icons.schedule, 'Automated scheduling'),
+                    _buildBenefit(Icons.inventory_2_outlined, 'Product-focused content'),
                     const SizedBox(height: 40),
+
+                    // Setup status hint
+                    if (_setupStatus != null && _setupStatus!.hasProducts)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.success.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                '${_setupStatus!.productCount} product${_setupStatus!.productCount == 1 ? '' : 's'} ready for content',
+                                style: AppTextStyles.body.copyWith(
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -68,9 +256,21 @@ class PlanningIntroScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ElevatedButton(
-                    onPressed: () => context.push('/content-planning/goals'),
-                    child: const Text('Start Planning →'),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _isCheckingSetup ? null : _startPlanning,
+                      child: _isCheckingSetup
+                          ? SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation(Colors.white),
+                              ),
+                            )
+                          : const Text('Start Planning →'),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextButton(
@@ -86,14 +286,27 @@ class PlanningIntroScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildBenefit(String icon, String text) {
+  Widget _buildBenefit(IconData icon, String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         children: [
-          Text(icon, style: const TextStyle(fontSize: 28)),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              icon,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
           const SizedBox(width: 16),
-          Expanded(child: Text(text, style: AppTextStyles.bodyMedium)),
+          Expanded(
+            child: Text(text, style: AppTextStyles.bodyMedium),
+          ),
         ],
       ),
     );

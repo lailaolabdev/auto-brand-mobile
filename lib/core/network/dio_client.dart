@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../constants/app_constants.dart';
 import '../storage/secure_storage.dart';
@@ -9,6 +10,10 @@ class DioClient {
 
   late final Dio dio;
   final SecureStorage _storage = SecureStorage();
+
+  // Token refresh lock to prevent multiple simultaneous refresh attempts
+  bool _isRefreshing = false;
+  final List<Function(String?)> _refreshSubscribers = [];
 
   void init() {
     dio = Dio(
@@ -29,7 +34,20 @@ class DioClient {
     dio.interceptors.add(_errorInterceptor());
   }
 
-  // Auth Interceptor - Add JWT token to requests
+  /// Subscribe to token refresh completion
+  void _subscribeTokenRefresh(Function(String?) callback) {
+    _refreshSubscribers.add(callback);
+  }
+
+  /// Notify all subscribers with new token
+  void _onTokenRefreshed(String? token) {
+    for (var callback in _refreshSubscribers) {
+      callback(token);
+    }
+    _refreshSubscribers.clear();
+  }
+
+  // Auth Interceptor - Add JWT token to requests with proper refresh handling
   Interceptor _authInterceptor() {
     return InterceptorsWrapper(
       onRequest: (options, handler) async {
@@ -46,32 +64,98 @@ class DioClient {
       },
       onError: (error, handler) async {
         // Handle 401 Unauthorized - try to refresh token
-        if (error.response?.statusCode == 401) {
+        if (error.response?.statusCode == 401 &&
+            !error.requestOptions.path.contains('/auth/')) {
+          
+          // If already refreshing, wait for completion
+          if (_isRefreshing) {
+            final completer = Completer<Response?>();
+            
+            _subscribeTokenRefresh((newToken) async {
+              if (newToken != null) {
+                // Retry with new token
+                error.requestOptions.headers['Authorization'] = 'Bearer $newToken';
+                try {
+                  final response = await dio.fetch(error.requestOptions);
+                  completer.complete(response);
+                } catch (e) {
+                  completer.completeError(e);
+                }
+              } else {
+                completer.completeError(error);
+              }
+            });
+            
+            try {
+              final response = await completer.future;
+              if (response != null) {
+                return handler.resolve(response);
+              }
+            } catch (e) {
+              return handler.next(error);
+            }
+            return handler.next(error);
+          }
+
+          _isRefreshing = true;
+          
           try {
             final refreshToken = await _storage.getRefreshToken();
-            if (refreshToken != null) {
-              // Try to refresh token
-              final response = await dio.post(
+            if (refreshToken != null && refreshToken.isNotEmpty) {
+              print('🔄 [AUTH] Attempting token refresh...');
+              
+              // Use a separate Dio instance to avoid interceptor loops
+              final refreshDio = Dio(BaseOptions(
+                baseUrl: AppConstants.apiBaseUrl,
+                connectTimeout: AppConstants.connectionTimeout,
+                receiveTimeout: AppConstants.receiveTimeout,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                },
+              ));
+
+              final response = await refreshDio.post(
                 '/auth/refresh-token',
                 data: {'refresh_token': refreshToken},
               );
 
               if (response.statusCode == 200) {
-                final newAccessToken = response.data['access_token'];
-                final newRefreshToken = response.data['refresh_token'];
+                final newAccessToken = response.data['access_token'] as String?;
+                final newRefreshToken = response.data['refresh_token'] as String?;
 
-                await _storage.saveAccessToken(newAccessToken);
-                await _storage.saveRefreshToken(newRefreshToken);
+                if (newAccessToken != null) {
+                  await _storage.saveAccessToken(newAccessToken);
+                  if (newRefreshToken != null) {
+                    await _storage.saveRefreshToken(newRefreshToken);
+                  }
+                  
+                  print('✅ [AUTH] Token refreshed successfully');
+                  
+                  // Notify waiting requests
+                  _onTokenRefreshed(newAccessToken);
+                  
+                  _isRefreshing = false;
 
-                // Retry the original request
-                error.requestOptions.headers['Authorization'] =
-                    'Bearer $newAccessToken';
-                return handler.resolve(await dio.fetch(error.requestOptions));
+                  // Retry the original request with new token
+                  error.requestOptions.headers['Authorization'] =
+                      'Bearer $newAccessToken';
+                  return handler.resolve(await dio.fetch(error.requestOptions));
+                }
               }
             }
+            
+            // Refresh failed
+            print('❌ [AUTH] Token refresh failed');
+            _onTokenRefreshed(null);
+            _isRefreshing = false;
+            
           } catch (e) {
-            // Refresh failed, clear auth and return error
+            print('❌ [AUTH] Token refresh error: $e');
+            // Refresh failed, clear auth
             await _storage.clearAuth();
+            _onTokenRefreshed(null);
+            _isRefreshing = false;
           }
         }
         return handler.next(error);
@@ -184,4 +268,3 @@ class DioClient {
     );
   }
 }
-

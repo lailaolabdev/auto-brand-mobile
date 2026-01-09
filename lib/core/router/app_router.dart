@@ -24,13 +24,16 @@ import '../../features/social/presentation/screens/page_selection_screen.dart';
 import '../../features/social/presentation/screens/manage_pages_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
 import '../../features/content_planning/presentation/screens/planning_intro_screen.dart';
+import '../../features/content_planning/presentation/screens/product_selection_screen.dart';
 import '../../features/content_planning/presentation/screens/goals_screen.dart';
 import '../../features/content_planning/presentation/screens/themes_screen.dart';
+import '../../features/content_planning/presentation/screens/timing_screen.dart';
 import '../../features/content_planning/presentation/screens/audience_timing_screen.dart';
 import '../../features/content_planning/presentation/screens/package_selection_screen.dart';
 import '../../features/content_planning/presentation/screens/review_confirm_screen.dart';
 import '../../features/content_planning/presentation/screens/generating_screen.dart';
 import '../../features/content_planning/presentation/screens/success_screen.dart';
+import '../../features/content_planning/presentation/screens/payment_screen.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
 import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
@@ -95,18 +98,63 @@ class AppRouter {
         path: '/content-planning/intro',
         builder: (context, state) => const PlanningIntroScreen(),
       ),
+      // NEW: Product selection for content planning
+      GoRoute(
+        path: '/content-planning/products',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final preSelectedIds = extra?['preSelectedIds'] as List<String>?;
+          return ProductSelectionScreen(preSelectedIds: preSelectedIds);
+        },
+      ),
       GoRoute(
         path: '/content-planning/goals',
-        builder: (context, state) => const GoalsScreen(),
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          return GoalsScreen(selectedProductIds: selectedProductIds);
+        },
       ),
       GoRoute(
         path: '/content-planning/themes',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
-          final goals = extra?['goals'] as List<String>? ?? [];
-          return ThemesScreen(goals: goals);
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          return ThemesScreen(
+            selectedProductIds: selectedProductIds,
+            goals: goals,
+          );
         },
       ),
+      // NEW: Simplified timing screen
+      GoRoute(
+        path: '/content-planning/timing',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          return TimingScreen(
+            selectedProductIds: selectedProductIds,
+            goals: goals,
+            themes: themes,
+          );
+        },
+      ),
+      // Legacy audience/timing screen (kept for backwards compatibility)
       GoRoute(
         path: '/content-planning/audience',
         builder: (context, state) {
@@ -116,6 +164,7 @@ class AppRouter {
           return AudienceTimingScreen(goals: goals, themes: themes);
         },
       ),
+      // Legacy packages screen (kept for backwards compatibility)
       GoRoute(
         path: '/content-planning/packages',
         builder: (context, state) {
@@ -136,18 +185,72 @@ class AppRouter {
         path: '/content-planning/review',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
-          final goals = extra?['goals'] as List<String>? ?? [];
-          final themes = extra?['themes'] as List<String>? ?? [];
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
           final audience = extra?['audience'] as String? ?? '';
-          final times = extra?['times'] as List<String>? ?? [];
+          final times = (extra?['times'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
           final package =
               extra?['package'] as ContentPackage? ?? contentPackages[0];
+          final price = extra?['price'] as double? ?? 0.0;
+          final isFreeTriel = extra?['isFreeTriel'] as bool? ?? false;
+          final currency = extra?['currency'] as String? ?? 'LAK';
+          final currencySymbol = extra?['currencySymbol'] as String? ?? '₭';
           return ReviewConfirmScreen(
+            selectedProductIds: selectedProductIds,
             goals: goals,
             themes: themes,
             audience: audience,
             times: times,
             package: package,
+            price: price,
+            isFreeTriel: isFreeTriel,
+            currency: currency,
+            currencySymbol: currencySymbol,
+          );
+        },
+      ),
+      // Payment screen route
+      GoRoute(
+        path: '/content-planning/payment',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final audience = extra?['audience'] as String? ?? '';
+          final times = (extra?['times'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final package =
+              extra?['package'] as ContentPackage? ?? contentPackages[0];
+          final price = extra?['price'] as double? ?? 0.0;
+          final currency = extra?['currency'] as String? ?? 'LAK';
+          final currencySymbol = extra?['currencySymbol'] as String? ?? '₭';
+          return PaymentScreen(
+            selectedProductIds: selectedProductIds,
+            goals: goals,
+            themes: themes,
+            audience: audience,
+            times: times,
+            package: package,
+            price: price,
+            currency: currency,
+            currencySymbol: currencySymbol,
           );
         },
       ),
@@ -155,13 +258,23 @@ class AppRouter {
         path: '/content-planning/generating',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
-          final goals = extra?['goals'] as List<String>? ?? [];
-          final themes = extra?['themes'] as List<String>? ?? [];
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
           final audience = extra?['audience'] as String? ?? '';
-          final times = extra?['times'] as List<String>? ?? [];
+          final times = (extra?['times'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
           final package =
               extra?['package'] as ContentPackage? ?? contentPackages[0];
           return GeneratingScreen(
+            selectedProductIds: selectedProductIds,
             goals: goals,
             themes: themes,
             audience: audience,

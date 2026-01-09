@@ -11,6 +11,7 @@ import '../../data/constants/packages_data.dart';
 import '../../domain/models/content_plan_model.dart';
 
 class GeneratingScreen extends StatefulWidget {
+  final List<String> selectedProductIds;
   final List<String> goals;
   final List<String> themes;
   final String audience;
@@ -19,6 +20,7 @@ class GeneratingScreen extends StatefulWidget {
 
   const GeneratingScreen({
     super.key,
+    this.selectedProductIds = const [],
     required this.goals,
     required this.themes,
     required this.audience,
@@ -74,6 +76,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
 
       // Prepare request
       final contentPlan = ContentPlan(
+        selectedProductIds: widget.selectedProductIds,
         goals: widget.goals,
         themes: widget.themes,
         targetAudience: widget.audience,
