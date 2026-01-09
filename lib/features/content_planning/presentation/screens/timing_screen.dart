@@ -28,8 +28,8 @@ class _TimingScreenState extends State<TimingScreen> {
   ContentPlanPricingResponse? _pricingData;
   bool _isLoading = true;
   
-  // Selected options - Default to FREE trial (3 days + light)
-  String _selectedDurationId = '3_days'; // Default to 3 days (free trial)
+  // Selected options - Default to FREE quick test (1 day + light)
+  String _selectedDurationId = '1_day'; // Default to 1 day (quick test - free)
   String _selectedFrequencyId = 'light'; // Default to light (free)
 
   @override
@@ -44,12 +44,14 @@ class _TimingScreenState extends State<TimingScreen> {
       // Fetch pricing in LAK (Lao Kip) - default currency for Laos launch
       _pricingData = await _pricingRepository.getContentPlanPricing(currency: 'LAK');
       
-      // Keep default to FREE trial (3 days + light) - already set in state
-      // Only update if 3_days doesn't exist
+      // Keep default to FREE quick test (1 day + light) - already set in state
+      // Only update if 1_day doesn't exist
       if (_pricingData != null && _pricingData!.durations.isNotEmpty) {
-        final hasFreeTrial = _pricingData!.durations.any((d) => d.id == '3_days');
-        if (!hasFreeTrial) {
-          _selectedDurationId = _pricingData!.durations.first.id;
+        final hasQuickTest = _pricingData!.durations.any((d) => d.id == '1_day');
+        if (!hasQuickTest) {
+          // Fallback to 3_days if 1_day not available
+          final hasFreeTrial = _pricingData!.durations.any((d) => d.id == '3_days');
+          _selectedDurationId = hasFreeTrial ? '3_days' : _pricingData!.durations.first.id;
         }
       }
     } catch (e) {
