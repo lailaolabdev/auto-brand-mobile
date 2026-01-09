@@ -6,11 +6,13 @@ import '../../../../core/theme/app_text_styles.dart';
 class SuccessScreen extends StatelessWidget {
   final int postsGenerated;
   final String packageName;
+  final String? planId; // Content plan ID for review
 
   const SuccessScreen({
     super.key,
     required this.postsGenerated,
     required this.packageName,
+    this.planId,
   });
 
   @override
@@ -119,10 +121,30 @@ class SuccessScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ElevatedButton(
-                    onPressed: () => context.go('/home'),
-                    child: const Text('View Plans Dashboard →'),
-                  ),
+                  // Primary action: Review Posts
+                  if (planId != null)
+                    ElevatedButton(
+                      onPressed: () => context.push(
+                        '/content-planning/review/$planId',
+                        extra: {
+                          'postsGenerated': postsGenerated,
+                          'packageName': packageName,
+                        },
+                      ),
+                      child: const Text('Review & Approve Posts →'),
+                    ),
+                  if (planId != null) const SizedBox(height: 12),
+                  // Secondary action: Dashboard
+                  if (planId != null)
+                    OutlinedButton(
+                      onPressed: () => context.go('/home'),
+                      child: const Text('Review Later'),
+                    )
+                  else
+                    ElevatedButton(
+                      onPressed: () => context.go('/home'),
+                      child: const Text('View Plans Dashboard →'),
+                    ),
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: () => context.go('/content-planning/intro'),

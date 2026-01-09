@@ -34,6 +34,7 @@ import '../../features/content_planning/presentation/screens/review_confirm_scre
 import '../../features/content_planning/presentation/screens/generating_screen.dart';
 import '../../features/content_planning/presentation/screens/success_screen.dart';
 import '../../features/content_planning/presentation/screens/payment_screen.dart';
+import '../../features/content_planning/presentation/screens/post_review_screen.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
 import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
@@ -289,7 +290,24 @@ class AppRouter {
           final extra = state.extra as Map<String, dynamic>?;
           final postsGenerated = extra?['postsGenerated'] as int? ?? 0;
           final packageName = extra?['packageName'] as String? ?? 'Content';
+          final planId = extra?['planId'] as String?;
           return SuccessScreen(
+            postsGenerated: postsGenerated,
+            packageName: packageName,
+            planId: planId,
+          );
+        },
+      ),
+      // Post Review Screen - Review and approve generated posts
+      GoRoute(
+        path: '/content-planning/review/:planId',
+        builder: (context, state) {
+          final planId = state.pathParameters['planId'] ?? '';
+          final extra = state.extra as Map<String, dynamic>?;
+          final postsGenerated = extra?['postsGenerated'] as int? ?? 0;
+          final packageName = extra?['packageName'] as String? ?? 'Content';
+          return PostReviewScreen(
+            planId: planId,
             postsGenerated: postsGenerated,
             packageName: packageName,
           );

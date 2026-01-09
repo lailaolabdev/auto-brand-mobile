@@ -291,6 +291,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
         extra: {
           'postsGenerated': _totalPosts,
           'packageName': widget.package.name,
+          'planId': _planId, // Pass planId for post review
         },
       );
     }
