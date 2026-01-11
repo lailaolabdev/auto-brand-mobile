@@ -10,6 +10,7 @@ class PostReviewCard extends StatelessWidget {
   final int index;
   final VoidCallback onApprove;
   final VoidCallback onRegenerate;
+  final VoidCallback? onPublishNow;
   final VoidCallback? onViewHistory;
 
   const PostReviewCard({
@@ -18,8 +19,13 @@ class PostReviewCard extends StatelessWidget {
     required this.index,
     required this.onApprove,
     required this.onRegenerate,
+    this.onPublishNow,
     this.onViewHistory,
   });
+
+  bool get _isPosted => post.status == 'posted';
+  bool get _isPosting => post.status == 'posting';
+  bool get _isFailed => post.status == 'failed';
 
   @override
   Widget build(BuildContext context) {
@@ -160,8 +166,8 @@ class PostReviewCard extends StatelessWidget {
             ),
           ),
 
-          // Action buttons
-          if (!post.isApproved && !post.isRegenerating)
+          // Action buttons for PENDING posts
+          if (!post.isApproved && !post.isRegenerating && !_isPosted)
             Container(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Row(
@@ -191,6 +197,38 @@ class PostReviewCard extends StatelessWidget {
               ),
             ),
 
+          // Action buttons for APPROVED posts (show Post Now)
+          if (post.isApproved && !_isPosted && !_isPosting)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onRegenerate,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Regenerate'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: onPublishNow,
+                      icon: const Icon(Icons.send, size: 18),
+                      label: const Text('Post Now'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Regenerating indicator
           if (post.isRegenerating)
             Container(
@@ -213,6 +251,56 @@ class PostReviewCard extends StatelessWidget {
                 ],
               ),
             ),
+
+          // Posting indicator
+          if (_isPosting)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Publishing to ${post.platformTarget}...',
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // Posted success indicator
+          if (_isPosted)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.check_circle, size: 18, color: AppColors.success),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Successfully posted to ${_formatPlatform(post.platformTarget)}',
+                      style: AppTextStyles.body.copyWith(
+                        color: AppColors.success,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -223,26 +311,40 @@ class PostReviewCard extends StatelessWidget {
     String text;
     IconData icon;
 
-    switch (post.approvalStatus) {
-      case 'approved':
-        color = AppColors.success;
-        text = 'Approved';
-        icon = Icons.check_circle;
-        break;
-      case 'regenerating':
-        color = AppColors.warning;
-        text = 'Regenerating';
-        icon = Icons.sync;
-        break;
-      case 'rejected':
-        color = AppColors.error;
-        text = 'Rejected';
-        icon = Icons.cancel;
-        break;
-      default:
-        color = AppColors.textSecondary;
-        text = 'Pending';
-        icon = Icons.pending;
+    if (_isPosted) {
+      color = AppColors.success;
+      text = 'Posted ✓';
+      icon = Icons.check_circle;
+    } else if (_isPosting) {
+      color = AppColors.warning;
+      text = 'Posting...';
+      icon = Icons.upload;
+    } else if (_isFailed) {
+      color = AppColors.error;
+      text = 'Failed';
+      icon = Icons.error;
+    } else {
+      switch (post.approvalStatus) {
+        case 'approved':
+          color = AppColors.success;
+          text = 'Approved';
+          icon = Icons.check_circle;
+          break;
+        case 'regenerating':
+          color = AppColors.warning;
+          text = 'Regenerating';
+          icon = Icons.sync;
+          break;
+        case 'rejected':
+          color = AppColors.error;
+          text = 'Rejected';
+          icon = Icons.cancel;
+          break;
+        default:
+          color = AppColors.textSecondary;
+          text = 'Pending';
+          icon = Icons.pending;
+      }
     }
 
     return Container(
@@ -270,6 +372,9 @@ class PostReviewCard extends StatelessWidget {
   }
 
   Color _getStatusColor() {
+    if (_isPosted) return AppColors.success;
+    if (_isFailed) return AppColors.error;
+    
     switch (post.approvalStatus) {
       case 'approved':
         return AppColors.success;
@@ -305,4 +410,3 @@ class PostReviewCard extends StatelessWidget {
     ).join(' ');
   }
 }
-

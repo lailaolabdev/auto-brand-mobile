@@ -148,6 +148,79 @@ class _PostReviewScreenState extends State<PostReviewScreen> {
     );
   }
 
+  Future<void> _handlePublishNow(Post post, int index) async {
+    // Show confirmation dialog
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Post Now?'),
+        content: Text(
+          'This will publish to ${post.platformTarget} immediately, bypassing the scheduled time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.success,
+            ),
+            child: const Text('Post Now'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    // Show posting state
+    setState(() {
+      _posts[index] = post.copyWith(status: 'posting');
+    });
+
+    try {
+      final response = await _repository.publishNow(post.id);
+
+      setState(() {
+        _posts[index] = response.post;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Successfully posted to ${response.platform}!'),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      // Revert on error
+      setState(() {
+        _posts[index] = post;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to post: ${e.toString()}'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   void _showAllApprovedDialog() {
     showDialog(
       context: context,
@@ -362,6 +435,7 @@ class _PostReviewScreenState extends State<PostReviewScreen> {
                   index: index,
                   onApprove: () => _handleApprove(post, index),
                   onRegenerate: () => _handleRegenerate(post, index),
+                  onPublishNow: () => _handlePublishNow(post, index),
                 );
               },
             ),

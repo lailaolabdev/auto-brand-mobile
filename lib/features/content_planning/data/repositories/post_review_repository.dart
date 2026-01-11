@@ -119,6 +119,22 @@ class PostReviewRepository {
       throw Exception(e.response?.data?['error'] ?? 'Failed to fetch history');
     }
   }
+
+  /// Publish a post immediately (bypass schedule)
+  Future<PublishNowResponse> publishNow(String postId) async {
+    try {
+      final response = await _dio.post('/posts/$postId/publish-now');
+      return PublishNowResponse(
+        success: true,
+        message: response.data['message'] ?? 'Post published successfully',
+        post: Post.fromJson(response.data['post']),
+        externalPostId: response.data['external_post_id'],
+        platform: response.data['platform'],
+      );
+    } on DioException catch (e) {
+      throw Exception(e.response?.data?['error'] ?? 'Failed to publish post');
+    }
+  }
 }
 
 // Response models
@@ -209,5 +225,21 @@ class RegenerationEntry {
       regeneratedAt: DateTime.parse(json['regenerated_at'] ?? json['created_at']),
     );
   }
+}
+
+class PublishNowResponse {
+  final bool success;
+  final String message;
+  final Post post;
+  final String? externalPostId;
+  final String? platform;
+
+  PublishNowResponse({
+    required this.success,
+    required this.message,
+    required this.post,
+    this.externalPostId,
+    this.platform,
+  });
 }
 
