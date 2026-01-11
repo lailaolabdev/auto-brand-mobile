@@ -103,6 +103,30 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
         return;
       }
 
+      // Check 3: Host/Presenter images (optional - for more realistic AI content)
+      if (status.needsHostImages) {
+        final result = await SetupPromptBottomSheet.show(
+          context,
+          SetupPromptType.brandImages,
+        );
+
+        if (result == SetupPromptResult.addNow) {
+          // Navigate to upload host images
+          if (mounted) {
+            await context.push('/host-images');
+          }
+          shouldContinue = false;
+        } else if (result == SetupPromptResult.cancel || result == null) {
+          shouldContinue = false;
+        }
+        // If skip, continue
+      }
+
+      if (!shouldContinue) {
+        setState(() => _isCheckingSetup = false);
+        return;
+      }
+
       // All checks passed or skipped - proceed to product selection if has products
       if (!mounted) return;
 

@@ -171,6 +171,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 24),
 
+          // AI Content Section
+          Text('AI CONTENT', style: AppTextStyles.caption),
+          const SizedBox(height: 8),
+          _buildSettingsTile(
+            icon: Icons.person_pin,
+            title: 'Host/Presenter Images',
+            subtitle: 'Add presenter photos for realistic AI content',
+            onTap: () => context.push('/host-images'),
+          ),
+          const SizedBox(height: 24),
+
           // Integrations Section
           Text('INTEGRATIONS', style: AppTextStyles.caption),
           const SizedBox(height: 8),

@@ -18,6 +18,12 @@ class Post {
   final int regenerateCount;
   final String? lastFeedback;
 
+  // Partial Success Status (Industry Standard)
+  final String captionStatus;   // pending, success, failed, fallback
+  final String imageStatus;     // pending, success, failed, fallback
+  final String imageSource;     // ai_generated, fallback, user_uploaded, product_image, brand_logo
+  final String? imageFailReason;
+
   Post({
     required this.id,
     required this.brandId,
@@ -35,6 +41,11 @@ class Post {
     this.approvedAt,
     this.regenerateCount = 0,
     this.lastFeedback,
+    // Partial Success defaults
+    this.captionStatus = 'pending',
+    this.imageStatus = 'pending',
+    this.imageSource = '',
+    this.imageFailReason,
   });
 
   factory Post.fromJson(Map<String, dynamic> json) {
@@ -55,6 +66,11 @@ class Post {
       approvedAt: json['approved_at'] != null ? DateTime.parse(json['approved_at']) : null,
       regenerateCount: json['regenerate_count'] ?? 0,
       lastFeedback: json['last_feedback'],
+      // Partial Success fields
+      captionStatus: json['caption_status'] ?? 'pending',
+      imageStatus: json['image_status'] ?? 'pending',
+      imageSource: json['image_source'] ?? '',
+      imageFailReason: json['image_fail_reason'],
     );
   }
 
@@ -76,14 +92,52 @@ class Post {
       'approved_at': approvedAt?.toIso8601String(),
       'regenerate_count': regenerateCount,
       'last_feedback': lastFeedback,
+      // Partial Success fields
+      'caption_status': captionStatus,
+      'image_status': imageStatus,
+      'image_source': imageSource,
+      'image_fail_reason': imageFailReason,
     };
   }
 
-  // Helper getters
+  // Helper getters for approval status
   bool get isPending => approvalStatus == 'pending';
   bool get isApproved => approvalStatus == 'approved';
   bool get isRegenerating => approvalStatus == 'regenerating';
   bool get isRejected => approvalStatus == 'rejected';
+
+  // Helper getters for partial success (Industry Standard)
+  bool get hasCaptionGenerated => captionStatus == 'success' || captionStatus == 'fallback';
+  bool get hasImageGenerated => imageStatus == 'success' || imageStatus == 'fallback';
+  bool get isImageFailed => imageStatus == 'failed';
+  bool get isCaptionFailed => captionStatus == 'failed';
+  bool get isImageAIGenerated => imageSource == 'ai_generated';
+  bool get isImageFallback => imageSource == 'fallback' || imageSource == 'product_image' || imageSource == 'brand_logo';
+  bool get needsImageRegeneration => isImageFailed || isImageFallback;
+  
+  /// Returns true if the post can be published (has content, even if image failed)
+  bool get canPublish => caption.isNotEmpty && (hasImageGenerated || imageUrl != null);
+  
+  /// Returns true if this post has partial success (text ok, image failed)
+  bool get isPartialSuccess => hasCaptionGenerated && isImageFailed;
+
+  /// Get a human-readable image source label
+  String get imageSourceLabel {
+    switch (imageSource) {
+      case 'ai_generated':
+        return 'AI Generated';
+      case 'fallback':
+        return 'Placeholder';
+      case 'user_uploaded':
+        return 'Your Upload';
+      case 'product_image':
+        return 'Product Photo';
+      case 'brand_logo':
+        return 'Brand Logo';
+      default:
+        return 'Unknown';
+    }
+  }
 
   // Create a copy with updated fields
   Post copyWith({
@@ -103,6 +157,11 @@ class Post {
     DateTime? approvedAt,
     int? regenerateCount,
     String? lastFeedback,
+    // Partial Success fields
+    String? captionStatus,
+    String? imageStatus,
+    String? imageSource,
+    String? imageFailReason,
   }) {
     return Post(
       id: id ?? this.id,
@@ -121,6 +180,11 @@ class Post {
       approvedAt: approvedAt ?? this.approvedAt,
       regenerateCount: regenerateCount ?? this.regenerateCount,
       lastFeedback: lastFeedback ?? this.lastFeedback,
+      // Partial Success fields
+      captionStatus: captionStatus ?? this.captionStatus,
+      imageStatus: imageStatus ?? this.imageStatus,
+      imageSource: imageSource ?? this.imageSource,
+      imageFailReason: imageFailReason ?? this.imageFailReason,
     );
   }
 }

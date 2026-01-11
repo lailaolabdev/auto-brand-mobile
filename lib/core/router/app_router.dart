@@ -7,6 +7,7 @@ import '../../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../../features/brand/presentation/screens/brand_info_screen.dart';
 import '../../features/brand/presentation/screens/brand_edit_screen.dart';
 import '../../features/brand/presentation/screens/upload_assets_screen.dart';
+import '../../features/brand/presentation/screens/host_images_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/orders/presentation/screens/order_detail_screen.dart';
@@ -337,6 +338,12 @@ class AppRouter {
       GoRoute(
         path: '/products',
         builder: (context, state) => const ProductsScreen(),
+      ),
+
+      // Host Images Route
+      GoRoute(
+        path: '/host-images',
+        builder: (context, state) => const HostImagesScreen(),
       ),
 
       // Connect Accounts Route

@@ -3,7 +3,9 @@ class BrandSetupStatus {
   final bool hasProducts;
   final int productCount;
   final bool hasLogo;
-  final bool hasBrandImages;
+  final bool hasHostImages;
+  final int hostImageCount;
+  final bool hasBrandImages; // Alias for hasHostImages
   final bool isComplete;
   final List<ProductSummary> products;
 
@@ -11,6 +13,8 @@ class BrandSetupStatus {
     required this.hasProducts,
     required this.productCount,
     required this.hasLogo,
+    required this.hasHostImages,
+    required this.hostImageCount,
     required this.hasBrandImages,
     required this.isComplete,
     required this.products,
@@ -21,6 +25,8 @@ class BrandSetupStatus {
       hasProducts: json['has_products'] as bool? ?? false,
       productCount: json['product_count'] as int? ?? 0,
       hasLogo: json['has_logo'] as bool? ?? false,
+      hasHostImages: json['has_host_images'] as bool? ?? false,
+      hostImageCount: json['host_image_count'] as int? ?? 0,
       hasBrandImages: json['has_brand_images'] as bool? ?? false,
       isComplete: json['is_complete'] as bool? ?? false,
       products: (json['products'] as List<dynamic>?)
@@ -36,7 +42,10 @@ class BrandSetupStatus {
   /// Check if logo setup is missing (optional but recommended)
   bool get needsLogo => !hasLogo;
 
-  /// Check if brand images are missing (optional)
+  /// Check if host/presenter images are missing (optional)
+  bool get needsHostImages => !hasHostImages;
+
+  /// Check if brand images are missing (optional) - alias for needsHostImages
   bool get needsBrandImages => !hasBrandImages;
 
   /// Check if any setup is needed

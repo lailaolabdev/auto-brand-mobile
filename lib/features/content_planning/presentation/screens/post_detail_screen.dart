@@ -25,6 +25,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   final _repository = PostReviewRepository();
   late Post _post;
   bool _isLoading = false;
+  bool _isRetryingImage = false;
 
   @override
   void initState() {
@@ -37,6 +38,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   bool get _isPosted => _post.status == 'posted';
   bool get _isPosting => _post.status == 'posting';
   bool get _isRegenerating => _post.approvalStatus == 'regenerating';
+  
+  // Partial success checks
+  bool get _isImageFailed => _post.imageStatus == 'failed';
+  bool get _isImageFallback => _post.imageSource == 'fallback' || 
+                                _post.imageSource == 'product_image' || 
+                                _post.imageSource == 'brand_logo';
+  bool get _needsImageAttention => _isImageFailed || _isImageFallback;
 
   Future<void> _handleApprove() async {
     setState(() => _isLoading = true);
@@ -186,6 +194,46 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     );
   }
 
+  /// Retry image generation (quick action without feedback)
+  Future<void> _handleRetryImage() async {
+    setState(() => _isRetryingImage = true);
+
+    try {
+      final response = await _repository.retryImageGeneration(_post.id);
+      setState(() {
+        _post = response.post;
+        _isRetryingImage = false;
+      });
+      widget.onPostUpdated?.call(_post);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Image generated successfully!')),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() => _isRetryingImage = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Image generation failed: ${e.toString()}'),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -205,51 +253,93 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Image
-                  if (_post.imageUrl != null && _post.imageUrl!.isNotEmpty)
-                    AspectRatio(
-                      aspectRatio: 1,
-                      child: CachedNetworkImage(
-                        imageUrl: _post.imageUrl!,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Container(
-                          color: AppColors.surface,
-                          child: const Center(child: CircularProgressIndicator()),
-                        ),
-                        errorWidget: (context, url, error) => Container(
-                          color: AppColors.surface,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.broken_image, size: 48, color: AppColors.textSecondary),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Image not available',
-                                style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                  // Image Section with Partial Success Status
+                  Stack(
+                    children: [
+                      if (_post.imageUrl != null && _post.imageUrl!.isNotEmpty)
+                        AspectRatio(
+                          aspectRatio: 1,
+                          child: CachedNetworkImage(
+                            imageUrl: _post.imageUrl!,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) => Container(
+                              color: AppColors.surface,
+                              child: const Center(child: CircularProgressIndicator()),
+                            ),
+                            errorWidget: (context, url, error) => Container(
+                              color: AppColors.surface,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.broken_image, size: 48, color: AppColors.textSecondary),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Image not available',
+                                    style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          height: 200,
+                          color: AppColors.surface,
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.article, size: 48, color: AppColors.textSecondary),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Text-only post',
+                                  style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    )
-                  else
-                    Container(
-                      height: 200,
-                      color: AppColors.surface,
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.article, size: 48, color: AppColors.textSecondary),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Text-only post',
-                              style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                      
+                      // Image Source Badge (shows if not AI generated)
+                      if (_needsImageAttention && _post.imageUrl != null)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _isImageFailed 
+                                  ? AppColors.error.withOpacity(0.9)
+                                  : AppColors.warning.withOpacity(0.9),
+                              borderRadius: BorderRadius.circular(4),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _isImageFailed ? Icons.error_outline : Icons.info_outline,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _isImageFailed ? 'AI Failed' : _post.imageSourceLabel,
+                                  style: AppTextStyles.small.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
+                  ),
+                  
+                  // Image Generation Warning Banner
+                  if (_needsImageAttention && !_isPosted)
+                    _buildImageWarningBanner(),
 
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -371,6 +461,93 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
           // Bottom action buttons
           _buildBottomActions(),
+        ],
+      ),
+    );
+  }
+
+  /// Build warning banner for image generation issues
+  Widget _buildImageWarningBanner() {
+    final isError = _isImageFailed;
+    final color = isError ? AppColors.error : AppColors.warning;
+    
+    String title;
+    String subtitle;
+    
+    if (isError) {
+      title = '⚠️ AI Image Generation Failed';
+      subtitle = _post.imageFailReason ?? 'The AI could not generate an image for this post.';
+    } else {
+      title = 'ℹ️ Using Fallback Image';
+      subtitle = 'This post is using a ${_post.imageSourceLabel.toLowerCase()} instead of AI-generated image.';
+    }
+
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: AppTextStyles.bodyMedium.copyWith(
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: AppTextStyles.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isRetryingImage ? null : _handleRetryImage,
+                  icon: _isRetryingImage 
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 18),
+                  label: Text(_isRetryingImage ? 'Generating...' : 'Retry AI Image'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: color,
+                    side: BorderSide(color: color),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: () => _handleRegenerate(),
+                  icon: const Icon(Icons.edit, size: 18),
+                  label: const Text('Custom Request'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '💡 You can still publish with this image, or try generating a new one.',
+            style: AppTextStyles.small.copyWith(
+              color: AppColors.textSecondary,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
         ],
       ),
     );

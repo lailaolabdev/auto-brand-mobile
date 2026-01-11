@@ -135,6 +135,22 @@ class PostReviewRepository {
       throw Exception(e.response?.data?['error'] ?? 'Failed to publish post');
     }
   }
+
+  /// Retry image generation for a post with failed image
+  /// This is used when AI image generation failed but text succeeded
+  Future<RetryImageResponse> retryImageGeneration(String postId) async {
+    try {
+      final response = await _dio.post('/posts/$postId/retry-image');
+      return RetryImageResponse(
+        success: response.data['success'] ?? false,
+        message: response.data['message'] ?? 'Image generated',
+        imageUrl: response.data['image_url'],
+        post: Post.fromJson(response.data['post']),
+      );
+    } on DioException catch (e) {
+      throw Exception(e.response?.data?['error'] ?? e.response?.data?['details'] ?? 'Failed to generate image');
+    }
+  }
 }
 
 // Response models
@@ -240,6 +256,21 @@ class PublishNowResponse {
     required this.post,
     this.externalPostId,
     this.platform,
+  });
+}
+
+/// Response for retry image generation
+class RetryImageResponse {
+  final bool success;
+  final String message;
+  final String? imageUrl;
+  final Post post;
+
+  RetryImageResponse({
+    required this.success,
+    required this.message,
+    this.imageUrl,
+    required this.post,
   });
 }
 

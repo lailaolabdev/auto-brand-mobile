@@ -26,6 +26,13 @@ class PostReviewCard extends StatelessWidget {
   bool get _isPosted => post.status == 'posted';
   bool get _isPosting => post.status == 'posting';
   bool get _isFailed => post.status == 'failed';
+  
+  // Partial success checks
+  bool get _isImageFailed => post.imageStatus == 'failed';
+  bool get _isImageFallback => post.imageSource == 'fallback' || 
+                                post.imageSource == 'product_image' || 
+                                post.imageSource == 'brand_logo';
+  bool get _needsImageAttention => _isImageFailed || _isImageFallback;
 
   @override
   Widget build(BuildContext context) {
@@ -84,29 +91,67 @@ class PostReviewCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Image (if available)
+                // Image (if available) with partial success indicator
                 if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: CachedNetworkImage(
-                        imageUrl: post.imageUrl!,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Container(
-                          color: AppColors.surface,
-                          child: const Center(
-                            child: CircularProgressIndicator(),
-                          ),
-                        ),
-                        errorWidget: (context, url, error) => Container(
-                          color: AppColors.surface,
-                          child: const Center(
-                            child: Icon(Icons.image_not_supported, size: 40),
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: CachedNetworkImage(
+                            imageUrl: post.imageUrl!,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) => Container(
+                              color: AppColors.surface,
+                              child: const Center(
+                                child: CircularProgressIndicator(),
+                              ),
+                            ),
+                            errorWidget: (context, url, error) => Container(
+                              color: AppColors.surface,
+                              child: const Center(
+                                child: Icon(Icons.image_not_supported, size: 40),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      // Image status badge for partial success
+                      if (_needsImageAttention)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _isImageFailed 
+                                  ? AppColors.error.withOpacity(0.9)
+                                  : AppColors.warning.withOpacity(0.9),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _isImageFailed ? Icons.error_outline : Icons.info_outline,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _isImageFailed ? 'AI Failed' : post.imageSourceLabel,
+                                  style: AppTextStyles.small.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
                   const SizedBox(height: 12),

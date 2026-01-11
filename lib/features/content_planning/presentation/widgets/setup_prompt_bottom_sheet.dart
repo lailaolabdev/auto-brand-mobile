@@ -196,7 +196,7 @@ class SetupPromptBottomSheet extends StatelessWidget {
       case SetupPromptType.logo:
         return 'Add Your Brand Logo';
       case SetupPromptType.brandImages:
-        return 'Add Brand Representative';
+        return 'ເພີ່ມຮູບພິທີກອນ/ນາງແບບ';
     }
   }
 
@@ -207,7 +207,7 @@ class SetupPromptBottomSheet extends StatelessWidget {
       case SetupPromptType.logo:
         return 'Your brand logo helps maintain consistent branding across all generated posts.';
       case SetupPromptType.brandImages:
-        return 'Adding photos of people, mascots, or brand ambassadors creates more personalized and engaging content.';
+        return 'ເພີ່ມຮູບພິທີກອນ ຫຼື ນາງແບບ ເພື່ອໃຫ້ AI ສ້າງເນື້ອຫາທີ່ເບິ່ງຈິງຂຶ້ນ ເໝືອນໂພສຈາກຄົນແທ້';
     }
   }
 
@@ -218,7 +218,7 @@ class SetupPromptBottomSheet extends StatelessWidget {
       case SetupPromptType.logo:
         return 'Add Logo Now';
       case SetupPromptType.brandImages:
-        return 'Add Images Now';
+        return 'ເພີ່ມຮູບດຽວນີ້';
     }
   }
 
@@ -240,7 +240,7 @@ class SetupPromptBottomSheet extends StatelessWidget {
       case SetupPromptType.logo:
         return 'You can add logo later from Settings';
       case SetupPromptType.brandImages:
-        return 'This is optional - AI will focus on products';
+        return 'ທ່ານສາມາດເພີ່ມພາຍຫຼັງໄດ້ຈາກ Settings';
     }
   }
 
