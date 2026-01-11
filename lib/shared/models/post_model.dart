@@ -127,6 +127,7 @@ class Post {
       case 'ai_generated':
         return 'AI Generated';
       case 'fallback':
+      case 'placeholder':
         return 'Placeholder';
       case 'user_uploaded':
         return 'Your Upload';
@@ -135,7 +136,7 @@ class Post {
       case 'brand_logo':
         return 'Brand Logo';
       default:
-        return 'Unknown';
+        return 'Fallback';
     }
   }
 
