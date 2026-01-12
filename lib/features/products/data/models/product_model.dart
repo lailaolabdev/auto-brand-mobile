@@ -5,6 +5,7 @@ class ProductModel {
   final String? description;
   final double price;
   final String? imageUrl;
+  final List<String>? images; // Additional images (max 4, + 1 main = 5 total)
   final String? category;
   final bool isActive;
   final int? stockQuantity;
@@ -18,6 +19,7 @@ class ProductModel {
     this.description,
     required this.price,
     this.imageUrl,
+    this.images,
     this.category,
     required this.isActive,
     this.stockQuantity,
@@ -26,6 +28,14 @@ class ProductModel {
   });
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
+    // Parse images array if present
+    List<String>? imagesList;
+    if (json['images'] != null) {
+      if (json['images'] is List) {
+        imagesList = (json['images'] as List).map((e) => e.toString()).toList();
+      }
+    }
+
     return ProductModel(
       id: json['id'] as String,
       brandId: json['brand_id'] as String,
@@ -33,8 +43,9 @@ class ProductModel {
       description: json['description'] as String?,
       price: (json['price'] as num?)?.toDouble() ?? 0,
       imageUrl: json['image_url'] as String?,
+      images: imagesList,
       category: json['category'] as String?,
-      isActive: json['is_active'] as bool? ?? true,
+      isActive: json['status'] == 'active' || (json['is_active'] as bool? ?? true),
       stockQuantity: json['stock_quantity'] as int?,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
@@ -49,8 +60,9 @@ class ProductModel {
       'description': description,
       'price': price,
       'image_url': imageUrl,
+      if (images != null && images!.isNotEmpty) 'images': images,
       'category': category,
-      'is_active': isActive,
+      'status': isActive ? 'active' : 'inactive',
       'stock_quantity': stockQuantity,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
@@ -65,5 +77,19 @@ class ProductModel {
   }
 
   bool get hasImage => imageUrl != null && imageUrl!.isNotEmpty;
+  bool get hasMultipleImages => images != null && images!.isNotEmpty;
+  int get totalImageCount => (hasImage ? 1 : 0) + (images?.length ?? 0);
   bool get inStock => stockQuantity == null || stockQuantity! > 0;
+  
+  /// Get all image URLs (main + additional)
+  List<String> get allImageUrls {
+    final List<String> urls = [];
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      urls.add(imageUrl!);
+    }
+    if (images != null) {
+      urls.addAll(images!);
+    }
+    return urls;
+  }
 }
