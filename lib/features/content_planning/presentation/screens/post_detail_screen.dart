@@ -37,14 +37,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   bool get _isApproved => _post.approvalStatus == 'approved';
   bool get _isPosted => _post.status == 'posted';
   bool get _isPosting => _post.status == 'posting';
+  bool get _isFailed => _post.status == 'failed';
   bool get _isRegenerating => _post.approvalStatus == 'regenerating';
   
   // Partial success checks
+  bool get _isCaptionFailed => _post.captionStatus == 'failed';
   bool get _isImageFailed => _post.imageStatus == 'failed';
   bool get _isImageFallback => _post.imageSource == 'fallback' || 
                                 _post.imageSource == 'product_image' || 
                                 _post.imageSource == 'brand_logo';
   bool get _needsImageAttention => _isImageFailed || _isImageFallback;
+  bool get _needsRegeneration => _isFailed || _isCaptionFailed;
 
   Future<void> _handleApprove() async {
     setState(() => _isLoading = true);
@@ -313,8 +316,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                     ],
                   ),
                   
+                  // Caption Generation Failed Banner
+                  if (_needsRegeneration && !_isPosted)
+                    _buildCaptionFailedBanner(),
+
                   // Image Generation Warning Banner
-                  if (_needsImageAttention && !_isPosted)
+                  if (_needsImageAttention && !_isPosted && !_needsRegeneration)
                     _buildImageWarningBanner(),
 
                   Padding(
@@ -437,6 +444,81 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
           // Bottom action buttons
           _buildBottomActions(),
+        ],
+      ),
+    );
+  }
+
+  /// Build error banner for failed content generation
+  /// Shows when both text and image generation failed
+  Widget _buildCaptionFailedBanner() {
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.error.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.error.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.error_outline,
+                color: AppColors.error,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '⚠️ Content Generation Failed',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.error,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _post.errorMessage ?? 'The AI could not generate content for this post. This may be due to API limits or content restrictions.',
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _isLoading ? null : () => _handleRegenerate(),
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.refresh, size: 18),
+              label: Text(_isLoading ? 'Regenerating...' : 'Regenerate Content'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '💡 Click to regenerate both text and image. The AI will try again with your brand and product details.',
+            style: AppTextStyles.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );

@@ -23,6 +23,7 @@ class Post {
   final String imageStatus;     // pending, success, failed, fallback
   final String imageSource;     // ai_generated, fallback, user_uploaded, product_image, brand_logo
   final String? imageFailReason;
+  final String? errorMessage;   // General error message for failed posts
 
   Post({
     required this.id,
@@ -46,6 +47,7 @@ class Post {
     this.imageStatus = 'pending',
     this.imageSource = '',
     this.imageFailReason,
+    this.errorMessage,
   });
 
   factory Post.fromJson(Map<String, dynamic> json) {
@@ -71,6 +73,7 @@ class Post {
       imageStatus: json['image_status'] ?? 'pending',
       imageSource: json['image_source'] ?? '',
       imageFailReason: json['image_fail_reason'],
+      errorMessage: json['error_message'],
     );
   }
 
@@ -97,6 +100,7 @@ class Post {
       'image_status': imageStatus,
       'image_source': imageSource,
       'image_fail_reason': imageFailReason,
+      'error_message': errorMessage,
     };
   }
 
@@ -163,6 +167,7 @@ class Post {
     String? imageStatus,
     String? imageSource,
     String? imageFailReason,
+    String? errorMessage,
   }) {
     return Post(
       id: id ?? this.id,
@@ -186,8 +191,12 @@ class Post {
       imageStatus: imageStatus ?? this.imageStatus,
       imageSource: imageSource ?? this.imageSource,
       imageFailReason: imageFailReason ?? this.imageFailReason,
+      errorMessage: errorMessage ?? this.errorMessage,
     );
   }
+
+  /// Helper getter for full generation failure
+  bool get isGenerationFailed => status == 'failed' || captionStatus == 'failed';
 }
 
 class PostsReviewStats {

@@ -28,11 +28,13 @@ class PostReviewCard extends StatelessWidget {
   bool get _isFailed => post.status == 'failed';
   
   // Partial success checks
+  bool get _isCaptionFailed => post.captionStatus == 'failed';
   bool get _isImageFailed => post.imageStatus == 'failed';
   bool get _isImageFallback => post.imageSource == 'fallback' || 
                                 post.imageSource == 'product_image' || 
                                 post.imageSource == 'brand_logo';
   bool get _needsImageAttention => _isImageFailed || _isImageFallback;
+  bool get _needsRegeneration => _isFailed || _isCaptionFailed;
 
   @override
   Widget build(BuildContext context) {
@@ -386,10 +388,10 @@ class PostReviewCard extends StatelessWidget {
       color = AppColors.warning;
       text = 'Posting...';
       icon = Icons.upload;
-    } else if (_isFailed) {
+    } else if (_needsRegeneration) {
       color = AppColors.error;
-      text = 'Failed';
-      icon = Icons.error;
+      text = 'Generation Failed';
+      icon = Icons.error_outline;
     } else {
       switch (post.approvalStatus) {
         case 'approved':
@@ -440,7 +442,7 @@ class PostReviewCard extends StatelessWidget {
 
   Color _getStatusColor() {
     if (_isPosted) return AppColors.success;
-    if (_isFailed) return AppColors.error;
+    if (_needsRegeneration) return AppColors.error;
     
     switch (post.approvalStatus) {
       case 'approved':
