@@ -151,6 +151,67 @@ class PostReviewRepository {
       throw Exception(e.response?.data?['error'] ?? e.response?.data?['details'] ?? 'Failed to generate image');
     }
   }
+
+  // ============================================================================
+  // CHAT-BASED REGENERATION API
+  // ============================================================================
+
+  /// Get chat history and quick actions for a post
+  Future<ChatHistoryResponse> getChatHistory(String postId) async {
+    try {
+      final response = await _dio.get('/posts/$postId/chat');
+      
+      final conversations = (response.data['conversations'] as List? ?? [])
+          .map((json) => ChatConversation.fromJson(json))
+          .toList();
+      
+      final quickActions = (response.data['quick_actions'] as List? ?? [])
+          .map((json) => QuickActionItem.fromJson(json))
+          .toList();
+      
+      return ChatHistoryResponse(
+        post: Post.fromJson(response.data['post']),
+        conversations: conversations,
+        quickActions: quickActions,
+      );
+    } on DioException catch (e) {
+      throw Exception(e.response?.data?['error'] ?? 'Failed to fetch chat history');
+    }
+  }
+
+  /// Send a chat message to regenerate content
+  Future<SendChatMessageResponse> sendChatMessage(
+    String postId, 
+    String message,
+  ) async {
+    try {
+      final response = await _dio.post('/posts/$postId/chat', data: {
+        'message': message,
+      });
+
+      final conversation = response.data['conversation'];
+      
+      return SendChatMessageResponse(
+        userMessage: ChatConversation.fromJson(conversation['user_message']),
+        aiResponse: ChatConversation.fromJson(conversation['ai_response']),
+        post: Post.fromJson(response.data['post']),
+        textChanged: response.data['changes']?['text_changed'] ?? false,
+        imageChanged: response.data['changes']?['image_changed'] ?? false,
+        processingTimeMs: response.data['processing_time_ms'] ?? 0,
+      );
+    } on DioException catch (e) {
+      throw Exception(e.response?.data?['error'] ?? 'Failed to send message');
+    }
+  }
+
+  /// Clear chat history for a post
+  Future<void> clearChatHistory(String postId) async {
+    try {
+      await _dio.delete('/posts/$postId/chat');
+    } on DioException catch (e) {
+      throw Exception(e.response?.data?['error'] ?? 'Failed to clear chat');
+    }
+  }
 }
 
 // Response models
@@ -271,6 +332,122 @@ class RetryImageResponse {
     required this.message,
     this.imageUrl,
     required this.post,
+  });
+}
+
+// ============================================================================
+// CHAT-BASED REGENERATION MODELS
+// ============================================================================
+
+/// A single conversation message in the chat
+class ChatConversation {
+  final String id;
+  final String postId;
+  final String role; // user, assistant
+  final String message;
+  final String? conversationType;
+  final String? generatedCaption;
+  final String? generatedImageUrl;
+  final String? quickAction;
+  final int? processingTimeMs;
+  final DateTime createdAt;
+
+  ChatConversation({
+    required this.id,
+    required this.postId,
+    required this.role,
+    required this.message,
+    this.conversationType,
+    this.generatedCaption,
+    this.generatedImageUrl,
+    this.quickAction,
+    this.processingTimeMs,
+    required this.createdAt,
+  });
+
+  factory ChatConversation.fromJson(Map<String, dynamic> json) {
+    return ChatConversation(
+      id: json['id'] as String,
+      postId: json['post_id'] as String,
+      role: json['role'] as String,
+      message: json['message'] as String,
+      conversationType: json['conversation_type'] as String?,
+      generatedCaption: json['generated_caption'] as String?,
+      generatedImageUrl: json['generated_image_url'] as String?,
+      quickAction: json['quick_action'] as String?,
+      processingTimeMs: json['processing_time_ms'] as int?,
+      createdAt: DateTime.parse(json['created_at'] as String),
+    );
+  }
+
+  bool get isUser => role == 'user';
+  bool get isAssistant => role == 'assistant';
+  bool get hasGeneratedContent =>
+      generatedCaption != null || generatedImageUrl != null;
+}
+
+/// Quick action button item
+class QuickActionItem {
+  final String id;
+  final String label;
+  final String labelLao;
+  final String icon;
+  final String promptHint;
+  final bool affectsText;
+  final bool affectsImage;
+
+  QuickActionItem({
+    required this.id,
+    required this.label,
+    required this.labelLao,
+    required this.icon,
+    required this.promptHint,
+    required this.affectsText,
+    required this.affectsImage,
+  });
+
+  factory QuickActionItem.fromJson(Map<String, dynamic> json) {
+    return QuickActionItem(
+      id: json['id'] as String,
+      label: json['label'] as String,
+      labelLao: json['label_lao'] as String,
+      icon: json['icon'] as String,
+      promptHint: json['prompt_hint'] as String,
+      affectsText: json['affects_text'] as bool,
+      affectsImage: json['affects_image'] as bool,
+    );
+  }
+}
+
+/// Response for getting chat history
+class ChatHistoryResponse {
+  final Post post;
+  final List<ChatConversation> conversations;
+  final List<QuickActionItem> quickActions;
+
+  ChatHistoryResponse({
+    required this.post,
+    required this.conversations,
+    required this.quickActions,
+  });
+}
+
+/// Response for sending a chat message
+class SendChatMessageResponse {
+  final ChatConversation userMessage;
+  final ChatConversation aiResponse;
+  final Post post;
+  final bool textChanged;
+  final bool imageChanged;
+  final int processingTimeMs;
+
+  SendChatMessageResponse({
+    required this.userMessage,
+    required this.aiResponse,
+    required this.post,
+    required this.textChanged,
+    required this.imageChanged,
+    required this.processingTimeMs,
   });
 }
 

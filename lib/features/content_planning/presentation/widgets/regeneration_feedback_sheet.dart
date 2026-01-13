@@ -107,7 +107,7 @@ class _RegenerationFeedbackSheetState extends State<RegenerationFeedbackSheet> {
                     Text(
                       widget.post.caption,
                       style: AppTextStyles.body,
-                      maxLines: 3,
+                      maxLines: 6, // Show 4-5 lines + hashtags
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],

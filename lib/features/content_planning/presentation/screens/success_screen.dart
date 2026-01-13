@@ -263,12 +263,19 @@ class _SuccessScreenState extends State<SuccessScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Caption preview
-                    Text(
-                      post.caption,
-                      style: AppTextStyles.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    // Caption preview - Show more lines for professional format
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        post.caption,
+                        style: AppTextStyles.body,
+                        maxLines: 6, // Show 4-5 lines + hashtags
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     // Meta info

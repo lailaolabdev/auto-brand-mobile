@@ -156,12 +156,34 @@ class PostReviewCard extends StatelessWidget {
                 if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
                   const SizedBox(height: 12),
 
-                // Caption
-                Text(
-                  post.caption,
-                  style: AppTextStyles.body,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
+                // Caption - Show full text with expand option
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.divider),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ຂໍ້ຄວາມ:',
+                        style: AppTextStyles.small.copyWith(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        post.caption,
+                        style: AppTextStyles.body,
+                        // Show up to 8 lines to accommodate 4-5 lines + hashtags
+                        maxLines: 8,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
 

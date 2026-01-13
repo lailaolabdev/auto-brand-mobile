@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/models/post_model.dart';
 import '../../data/repositories/post_review_repository.dart';
-import '../widgets/regeneration_feedback_sheet.dart';
 
 class PostDetailScreen extends StatefulWidget {
   final Post initialPost;
@@ -148,50 +148,26 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   Future<void> _handleRegenerate() async {
-    await showRegenerationFeedbackSheet(
-      context,
-      post: _post,
-      onSubmit: (feedback, regenerateText, regenerateImage) async {
-        Navigator.pop(context);
+    // Navigate to chat-based regeneration screen
+    final result = await context.push<bool>('/post/${_post.id}/chat');
+    
+    // If chat screen returned true, the post was updated
+    if (result == true && mounted) {
+      // Reload the post to get latest changes
+      try {
+        final response = await _repository.getPostsForPlan(_post.contentPlanId ?? '');
+        final updatedPost = response.posts.firstWhere(
+          (p) => p.id == _post.id,
+          orElse: () => _post,
+        );
         setState(() {
-          _post = _post.copyWith(approvalStatus: 'regenerating');
+          _post = updatedPost;
         });
-
-        try {
-          final response = await _repository.regeneratePost(
-            _post.id,
-            feedback: feedback,
-            regenerateText: regenerateText,
-            regenerateImage: regenerateImage,
-          );
-          setState(() {
-            _post = response.post;
-          });
-          widget.onPostUpdated?.call(_post);
-
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Content regenerated!'),
-                backgroundColor: AppColors.success,
-              ),
-            );
-          }
-        } catch (e) {
-          setState(() {
-            _post = widget.initialPost;
-          });
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Failed: ${e.toString()}'),
-                backgroundColor: AppColors.error,
-              ),
-            );
-          }
-        }
-      },
-    );
+        widget.onPostUpdated?.call(_post);
+      } catch (e) {
+        // Ignore errors, just keep current post state
+      }
+    }
   }
 
   /// Retry image generation (quick action without feedback)

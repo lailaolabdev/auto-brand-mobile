@@ -1,0 +1,634 @@
+import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../shared/models/post_model.dart';
+import '../../data/repositories/post_review_repository.dart';
+
+/// Chat-based content regeneration screen
+/// Allows users to chat with AI to refine their post content
+class PostChatScreen extends StatefulWidget {
+  final String postId;
+  final Post? initialPost;
+
+  const PostChatScreen({
+    super.key,
+    required this.postId,
+    this.initialPost,
+  });
+
+  @override
+  State<PostChatScreen> createState() => _PostChatScreenState();
+}
+
+class _PostChatScreenState extends State<PostChatScreen> {
+  final PostReviewRepository _repository = PostReviewRepository();
+  final TextEditingController _messageController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final FocusNode _focusNode = FocusNode();
+
+  Post? _post;
+  List<ChatConversation> _conversations = [];
+  List<QuickActionItem> _quickActions = [];
+  bool _isLoading = true;
+  bool _isSending = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _post = widget.initialPost;
+    _loadChatHistory();
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _scrollController.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadChatHistory() async {
+    try {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+
+      final response = await _repository.getChatHistory(widget.postId);
+      
+      setState(() {
+        _post = response.post;
+        _conversations = response.conversations;
+        _quickActions = response.quickActions;
+        _isLoading = false;
+      });
+
+      _scrollToBottom();
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _sendMessage(String message) async {
+    if (message.trim().isEmpty || _isSending) return;
+
+    final userMessage = message.trim();
+    _messageController.clear();
+
+    // Add optimistic user message
+    final tempUserConv = ChatConversation(
+      id: 'temp_user_${DateTime.now().millisecondsSinceEpoch}',
+      postId: widget.postId,
+      role: 'user',
+      message: userMessage,
+      createdAt: DateTime.now(),
+    );
+
+    setState(() {
+      _conversations.add(tempUserConv);
+      _isSending = true;
+    });
+
+    _scrollToBottom();
+
+    try {
+      final response = await _repository.sendChatMessage(
+        widget.postId,
+        userMessage,
+      );
+
+      setState(() {
+        // Remove temp message and add real ones
+        _conversations.removeLast();
+        _conversations.add(response.userMessage);
+        _conversations.add(response.aiResponse);
+        _post = response.post;
+        _isSending = false;
+      });
+
+      _scrollToBottom();
+    } catch (e) {
+      setState(() {
+        // Remove temp message on error
+        _conversations.removeLast();
+        _isSending = false;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _handleApprove() async {
+    if (_post == null) return;
+
+    try {
+      await _repository.approvePost(widget.postId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ ອະນຸມັດໂພສສຳເລັດແລ້ວ!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        context.pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('AI Content Assistant'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
+        actions: [
+          if (_post != null && _post!.approvalStatus != 'approved')
+            TextButton.icon(
+              onPressed: _handleApprove,
+              icon: const Icon(Icons.check, size: 20),
+              label: const Text('ອະນຸມັດ'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.green,
+              ),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Content preview (collapsible)
+          if (_post != null) _buildContentPreview(),
+
+          // Chat messages
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? _buildErrorState()
+                    : _buildChatMessages(),
+          ),
+
+          // Quick actions
+          if (_quickActions.isNotEmpty && !_isSending)
+            _buildQuickActions(),
+
+          // Message input
+          _buildMessageInput(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContentPreview() {
+    return Container(
+      margin: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Image thumbnail
+          if (_post!.imageUrl != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: CachedNetworkImage(
+                imageUrl: _post!.imageUrl!,
+                width: 80,
+                height: 80,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(
+                  width: 80,
+                  height: 80,
+                  color: AppColors.divider,
+                  child: const Icon(Icons.image, color: AppColors.textSecondary),
+                ),
+                errorWidget: (_, __, ___) => Container(
+                  width: 80,
+                  height: 80,
+                  color: AppColors.divider,
+                  child: const Icon(Icons.broken_image, color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+          
+          if (_post!.imageUrl != null) const SizedBox(width: 12),
+
+          // Caption preview
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ຂໍ້ຄວາມປັດຈຸບັນ:',
+                  style: AppTextStyles.small.copyWith(
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _post!.caption,
+                  style: AppTextStyles.body,
+                  maxLines: 6, // Show 4-5 lines + hashtags
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.error_outline, size: 48, color: AppColors.error),
+          const SizedBox(height: 16),
+          Text(_error!, style: AppTextStyles.body),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _loadChatHistory,
+            child: const Text('ລອງໃໝ່'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChatMessages() {
+    if (_conversations.isEmpty) {
+      return _buildWelcomeMessage();
+    }
+
+    return ListView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      itemCount: _conversations.length + (_isSending ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == _conversations.length && _isSending) {
+          return _buildTypingIndicator();
+        }
+        return _buildMessageBubble(_conversations[index]);
+      },
+    );
+  }
+
+  Widget _buildWelcomeMessage() {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.smart_toy_outlined,
+              size: 40,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'AI Content Assistant',
+            style: AppTextStyles.h3,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'ບອກຂ້ອຍວ່າທ່ານຕ້ອງການປ່ຽນແປງຫຍັງ\nຕົວຢ່າງ: "ເພີ່ມລາຄາ", "ເພີ່ມ hashtag", "ປ່ຽນຮູບ"',
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.textSecondary,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble(ChatConversation conversation) {
+    final isUser = conversation.isUser;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // AI avatar
+          if (!isUser) ...[
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.primary.withOpacity(0.1),
+              child: Icon(
+                Icons.smart_toy,
+                size: 18,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+
+          // Message bubble
+          Flexible(
+            child: Container(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.75,
+              ),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isUser ? AppColors.primary : AppColors.surface,
+                borderRadius: BorderRadius.circular(16).copyWith(
+                  bottomRight: isUser ? const Radius.circular(4) : null,
+                  bottomLeft: !isUser ? const Radius.circular(4) : null,
+                ),
+                border: isUser ? null : Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    conversation.message,
+                    style: AppTextStyles.body.copyWith(
+                      color: isUser ? Colors.white : AppColors.textPrimary,
+                    ),
+                  ),
+
+                  // Show generated content preview for AI responses
+                  if (conversation.hasGeneratedContent) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.divider),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (conversation.generatedImageUrl != null) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: CachedNetworkImage(
+                                imageUrl: conversation.generatedImageUrl!,
+                                height: 120,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          if (conversation.generatedCaption != null)
+                            Text(
+                              conversation.generatedCaption!,
+                              style: AppTextStyles.small,
+                              maxLines: 8, // Show full professional caption
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Processing time for AI responses
+                  if (!isUser && conversation.processingTimeMs != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '⚡ ${(conversation.processingTimeMs! / 1000).toStringAsFixed(1)}s',
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          // User avatar
+          if (isUser) ...[
+            const SizedBox(width: 8),
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.primary,
+              child: const Icon(
+                Icons.person,
+                size: 18,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTypingIndicator() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: AppColors.primary.withOpacity(0.1),
+            child: Icon(
+              Icons.smart_toy,
+              size: 18,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16).copyWith(
+                bottomLeft: const Radius.circular(4),
+              ),
+              border: Border.all(color: AppColors.divider),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDot(0),
+                _buildDot(1),
+                _buildDot(2),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDot(int index) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: 600 + (index * 200)),
+      builder: (context, value, child) {
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: AppColors.textSecondary.withOpacity(0.3 + (value * 0.7)),
+            shape: BoxShape.circle,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickActions() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: _quickActions.map((action) {
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                avatar: Text(action.icon, style: const TextStyle(fontSize: 16)),
+                label: Text(action.labelLao),
+                onPressed: () => _sendMessage(action.promptHint),
+                backgroundColor: AppColors.surface,
+                labelStyle: AppTextStyles.small,
+                side: BorderSide(color: AppColors.divider),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageInput() {
+    return Container(
+      padding: EdgeInsets.only(
+        left: 12,
+        right: 12,
+        top: 8,
+        bottom: MediaQuery.of(context).padding.bottom + 8,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(
+          top: BorderSide(color: AppColors.divider),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _messageController,
+              focusNode: _focusNode,
+              decoration: InputDecoration(
+                hintText: 'ພິມຂໍ້ຄວາມ...',
+                hintStyle: AppTextStyles.body.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: AppColors.divider),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: AppColors.divider),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: AppColors.primary),
+                ),
+                filled: true,
+                fillColor: AppColors.background,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+              ),
+              textInputAction: TextInputAction.send,
+              onSubmitted: _sendMessage,
+              enabled: !_isSending,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: _isSending ? AppColors.textSecondary : AppColors.primary,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              icon: _isSending
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.send, color: Colors.white),
+              onPressed: _isSending
+                  ? null
+                  : () => _sendMessage(_messageController.text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

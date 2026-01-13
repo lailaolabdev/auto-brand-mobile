@@ -36,6 +36,7 @@ import '../../features/content_planning/presentation/screens/generating_screen.d
 import '../../features/content_planning/presentation/screens/success_screen.dart';
 import '../../features/content_planning/presentation/screens/payment_screen.dart';
 import '../../features/content_planning/presentation/screens/post_review_screen.dart';
+import '../../features/content_planning/presentation/screens/post_chat_screen.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
 import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
@@ -413,6 +414,15 @@ class AppRouter {
         builder: (context, state) {
           final postId = state.pathParameters['id'] ?? '';
           return PostDetailScreen(postId: postId);
+        },
+      ),
+
+      // Post Chat Screen - Chat-based content regeneration
+      GoRoute(
+        path: '/post/:id/chat',
+        builder: (context, state) {
+          final postId = state.pathParameters['id'] ?? '';
+          return PostChatScreen(postId: postId);
         },
       ),
 
