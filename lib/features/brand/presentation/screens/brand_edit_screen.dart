@@ -148,7 +148,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
 
       if (mounted) {
         AppSnackBar.showSuccess(context, 'Brand updated successfully!');
-        context.pop();
+        context.pop(true); // Return true to indicate successful save
       }
     } on DioException catch (e) {
       print('ERROR - Updating brand: $e');

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
@@ -31,6 +32,8 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   String? _error;
+  bool _hasAddedImages = false; // Track if user added images during this session
+  int _initialImageCount = 0; // Track initial count to detect additions
 
   int get _totalImages => _hostImages.length + _pendingFiles.length;
   bool get _canAddMoreImages => _totalImages < maxHostImages;
@@ -54,7 +57,7 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
       }
 
       setState(() => _brandId = brandId);
-      await _loadHostImages();
+      await _loadHostImages(isInitialLoad: true);
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -63,7 +66,7 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
     }
   }
 
-  Future<void> _loadHostImages() async {
+  Future<void> _loadHostImages({bool isInitialLoad = false}) async {
     if (_brandId == null) return;
 
     setState(() {
@@ -76,6 +79,16 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
       setState(() {
         _hostImages = images;
         _isLoading = false;
+        
+        // Track initial count on first load
+        if (isInitialLoad) {
+          _initialImageCount = images.length;
+        } else {
+          // If current count > initial, user has added images
+          if (images.length > _initialImageCount) {
+            _hasAddedImages = true;
+          }
+        }
         
         // Find current default index
         for (int i = 0; i < _hostImages.length; i++) {
@@ -232,6 +245,7 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
       // Clear pending files and reload
       setState(() {
         _pendingFiles.clear();
+        _hasAddedImages = true; // Mark that images were added successfully
       });
       
       await _loadHostImages();
@@ -371,24 +385,43 @@ class _HostImagesScreenState extends State<HostImagesScreen> {
     );
   }
 
+  /// Handle back navigation - return true if images were added
+  void _handleBack() {
+    // Return true if user has added images during this session, or has images now
+    final hasImages = _hostImages.isNotEmpty;
+    context.pop(_hasAddedImages || hasImages);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          _handleBack();
+        }
+      },
+      child: Scaffold(
         backgroundColor: AppColors.background,
-        title: const Text('ຮູບພິທີກອນ / ນາງແບບ'),
-        actions: [
-          TextButton.icon(
-            onPressed: _showImageGuidance,
-            icon: const Icon(Icons.help_outline, size: 18),
-            label: const Text('Tips'),
-            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: _handleBack,
           ),
-        ],
+          title: const Text('ຮູບພິທີກອນ / ນາງແບບ'),
+          actions: [
+            TextButton.icon(
+              onPressed: _showImageGuidance,
+              icon: const Icon(Icons.help_outline, size: 18),
+              label: const Text('Tips'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+            ),
+          ],
+        ),
+        body: _buildBody(),
+        bottomNavigationBar: _hasPendingChanges ? _buildSaveBar() : null,
       ),
-      body: _buildBody(),
-      bottomNavigationBar: _hasPendingChanges ? _buildSaveBar() : null,
     );
   }
 

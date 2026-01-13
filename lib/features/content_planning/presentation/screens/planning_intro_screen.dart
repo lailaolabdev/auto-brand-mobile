@@ -42,13 +42,14 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
     setState(() => _isCheckingSetup = true);
 
     try {
-      // Get setup status (use cached if available)
-      final status = _setupStatus ?? await _repository.getSetupStatus();
+      // Always fetch fresh status to ensure we have the latest data
+      final status = await _repository.getSetupStatus();
+      
+      if (mounted) {
+        setState(() => _setupStatus = status);
+      }
 
       if (!mounted) return;
-
-      // Check for missing setup items and show prompts
-      bool shouldContinue = true;
 
       // Check 1: Products (recommended)
       if (status.needsProducts) {
@@ -61,21 +62,20 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
           // Navigate to add products
           if (mounted) {
             final added = await context.push('/products/new');
-            if (added == true) {
-              // Refresh status and continue
-              await _prefetchSetupStatus();
+            if (added == true && mounted) {
+              // Successfully added - re-run with fresh status to continue flow
+              return _startPlanning();
             }
           }
-          shouldContinue = false;
+          // User cancelled or failed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         } else if (result == SetupPromptResult.cancel || result == null) {
-          shouldContinue = false;
+          // User dismissed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         }
         // If skip, continue with planning
-      }
-
-      if (!shouldContinue) {
-        setState(() => _isCheckingSetup = false);
-        return;
       }
 
       // Check 2: Logo (optional but recommended)
@@ -88,19 +88,21 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
         if (result == SetupPromptResult.addNow) {
           // Navigate to upload logo
           if (mounted) {
-            // Get brand ID for logo upload
-            await context.push('/brand/current/edit');
+            final added = await context.push('/brand/current/edit');
+            if (added == true && mounted) {
+              // Successfully added - re-run with fresh status to continue flow
+              return _startPlanning();
+            }
           }
-          shouldContinue = false;
+          // User cancelled or failed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         } else if (result == SetupPromptResult.cancel || result == null) {
-          shouldContinue = false;
+          // User dismissed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         }
         // If skip, continue
-      }
-
-      if (!shouldContinue) {
-        setState(() => _isCheckingSetup = false);
-        return;
       }
 
       // Check 3: Host/Presenter images (optional - for more realistic AI content)
@@ -113,18 +115,21 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
         if (result == SetupPromptResult.addNow) {
           // Navigate to upload host images
           if (mounted) {
-            await context.push('/host-images');
+            final added = await context.push('/host-images');
+            if (added == true && mounted) {
+              // Successfully added - re-run with fresh status to continue flow
+              return _startPlanning();
+            }
           }
-          shouldContinue = false;
+          // User cancelled or failed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         } else if (result == SetupPromptResult.cancel || result == null) {
-          shouldContinue = false;
+          // User dismissed - stop
+          setState(() => _isCheckingSetup = false);
+          return;
         }
         // If skip, continue
-      }
-
-      if (!shouldContinue) {
-        setState(() => _isCheckingSetup = false);
-        return;
       }
 
       // All checks passed or skipped - proceed to product selection if has products
