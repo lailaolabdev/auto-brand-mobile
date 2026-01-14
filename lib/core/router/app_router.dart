@@ -24,6 +24,7 @@ import '../../features/settings/presentation/screens/connect_accounts_screen.dar
 import '../../features/social/presentation/screens/page_selection_screen.dart';
 import '../../features/social/presentation/screens/manage_pages_screen.dart';
 import '../../features/post/presentation/screens/post_detail_screen.dart';
+import '../../features/post/presentation/screens/post_versions_screen.dart';
 import '../../features/content_planning/presentation/screens/planning_intro_screen.dart';
 import '../../features/content_planning/presentation/screens/product_selection_screen.dart';
 import '../../features/content_planning/presentation/screens/goals_screen.dart';
@@ -423,6 +424,15 @@ class AppRouter {
         builder: (context, state) {
           final postId = state.pathParameters['id'] ?? '';
           return PostChatScreen(postId: postId);
+        },
+      ),
+
+      // Post Versions Screen - View and select from all generated versions
+      GoRoute(
+        path: '/post/:id/versions',
+        builder: (context, state) {
+          final postId = state.pathParameters['id'] ?? '';
+          return PostVersionsScreen(postId: postId);
         },
       ),
 

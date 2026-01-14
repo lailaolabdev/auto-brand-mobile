@@ -191,7 +191,7 @@ class ContentPlanModel {
   }
 
   String get statusLabel {
-    switch (status) {
+    switch (status.toLowerCase()) {
       case 'active':
         return 'Active';
       case 'completed':
@@ -200,15 +200,31 @@ class ContentPlanModel {
         return 'Draft';
       case 'failed':
         return 'Failed';
+      case 'queued':
+        return 'Queued';
+      case 'processing':
+        return 'Generating';
+      case 'pending':
+        return 'Pending';
       default:
-        return 'Unknown';
+        // Capitalize first letter instead of showing "Unknown"
+        if (status.isNotEmpty) {
+          return status[0].toUpperCase() + status.substring(1);
+        }
+        return 'Active';
     }
   }
 
   String get durationLabel {
     switch (duration) {
+      case '1_day':
+        return '1 Day';
+      case '3_days':
+        return '3 Days';
       case '7_days':
         return '7 Days';
+      case '14_days':
+        return '2 Weeks';
       case '1_month':
         return '1 Month';
       case '3_months':
@@ -216,8 +232,47 @@ class ContentPlanModel {
       case '6_months':
         return '6 Months';
       default:
-        return duration;
+        // Try to format unknown durations nicely (e.g., "5_days" -> "5 Days")
+        return duration
+            .replaceAll('_', ' ')
+            .split(' ')
+            .map((word) => word.isNotEmpty ? word[0].toUpperCase() + word.substring(1) : word)
+            .join(' ');
     }
+  }
+  
+  /// Get emoji icon for goal
+  static String getGoalEmoji(String goal) {
+    switch (goal.toLowerCase()) {
+      case 'drive_sales':
+      case 'sales':
+        return '💰';
+      case 'increase_awareness':
+      case 'brand_awareness':
+        return '📢';
+      case 'engagement':
+      case 'boost_engagement':
+        return '💬';
+      case 'education':
+      case 'educate':
+        return '📚';
+      case 'promotion':
+      case 'promotions':
+        return '🎯';
+      case 'loyalty':
+      case 'build_loyalty':
+        return '❤️';
+      case 'traffic':
+      case 'drive_traffic':
+        return '🔗';
+      default:
+        return '✨';
+    }
+  }
+  
+  /// Get formatted goal with emoji
+  List<String> get goalTitlesWithEmoji {
+    return goals.map((g) => '${getGoalEmoji(g)} ${_formatGoalTitle(g)}').toList();
   }
 
   int get durationInDays {

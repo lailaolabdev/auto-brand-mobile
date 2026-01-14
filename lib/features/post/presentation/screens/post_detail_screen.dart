@@ -113,34 +113,24 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     }
   }
 
-  Future<void> _regenerate() async {
+  void _openChatForRegeneration() {
     if (_post == null) return;
-
-    setState(() => _isUpdating = true);
-
-    try {
-      final dio = DioClient().dio;
-      final response = await dio.post('/posts/${widget.postId}/regenerate');
-
-      setState(() {
-        _post = Post.fromJson(response.data);
-        _captionController.text = _post!.caption;
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Content regenerated!')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Regeneration failed: $e')));
-      }
-    } finally {
-      setState(() => _isUpdating = false);
-    }
+    
+    // Navigate to the chat screen for regeneration
+    context.push('/post/${widget.postId}/chat').then((_) {
+      // Reload post when returning from chat screen
+      _loadPost();
+    });
+  }
+  
+  void _openVersions() {
+    if (_post == null) return;
+    
+    // Navigate to versions screen
+    context.push('/post/${widget.postId}/versions').then((_) {
+      // Reload post when returning
+      _loadPost();
+    });
   }
 
   @override
@@ -306,11 +296,74 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                       label: const Text('Approve & Schedule'),
                     ),
                     const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _isUpdating ? null : _regenerate,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Regenerate Content'),
-                    ),
+                    
+                    // Regeneration info
+                    if (_post!.regenerateCount > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.history,
+                              size: 16,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Regenerated ${_post!.regenerateCount}/3 times',
+                              style: AppTextStyles.small.copyWith(
+                                color: _post!.regenerateCount >= 3
+                                    ? AppColors.error
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    
+                    // Regenerate button (only if under limit)
+                    if (_post!.regenerateCount < 3)
+                      OutlinedButton.icon(
+                        onPressed: _isUpdating ? null : _openChatForRegeneration,
+                        icon: const Icon(Icons.chat_outlined),
+                        label: Text(
+                          _post!.regenerateCount > 0
+                              ? 'Edit with AI Chat (${3 - _post!.regenerateCount} left)'
+                              : 'Edit with AI Chat',
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.block, color: AppColors.error, size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Max regenerations reached',
+                              style: AppTextStyles.body.copyWith(
+                                color: AppColors.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    
+                    // View all versions button
+                    if (_post!.regenerateCount > 0) ...[
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: _openVersions,
+                        icon: const Icon(Icons.layers_outlined),
+                        label: const Text('View All Versions'),
+                      ),
+                    ],
                   ],
                 ],
               ),
