@@ -21,6 +21,7 @@ class BrandEditScreen extends StatefulWidget {
 class _BrandEditScreenState extends State<BrandEditScreen> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameController;
+  late TextEditingController _descriptionController;
   late TextEditingController _industryController;
   late TextEditingController _toneController;
   bool _isLoading = true;
@@ -33,6 +34,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController();
+    _descriptionController = TextEditingController();
     _industryController = TextEditingController();
     _toneController = TextEditingController();
     _loadBrandData();
@@ -41,6 +43,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _descriptionController.dispose();
     _industryController.dispose();
     _toneController.dispose();
     super.dispose();
@@ -54,6 +57,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
       if (response.data != null) {
         setState(() {
           _nameController.text = response.data['name'] ?? '';
+          _descriptionController.text = response.data['description'] ?? '';
           _industryController.text = response.data['industry'] ?? '';
           _toneController.text = response.data['tone'] ?? '';
           _logoUrl = response.data['logo_url'];
@@ -141,6 +145,7 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
       final dio = DioClient().dio;
       await dio.put('/brands/${widget.brandId}', data: {
         'name': _nameController.text.trim(),
+        'description': _descriptionController.text.trim(),
         'industry': _industryController.text.trim(),
         'tone': _toneController.text.trim(),
         if (_logoUrl != null) 'logo_url': _logoUrl,
@@ -306,6 +311,30 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
                         return null;
                       },
                       onChanged: (value) => setState(() {}),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Brand Description
+                    Text('Brand Description', style: AppTextStyles.bodyMedium),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _descriptionController,
+                      decoration: InputDecoration(
+                        hintText: 'Tell us about your brand or yourself',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        prefixIcon: const Icon(Icons.description),
+                        alignLabelWithHint: true,
+                      ),
+                      maxLines: 3,
+                      maxLength: 500,
+                    ),
+                    Text(
+                      'Great for personal branding! Describe what you do, your expertise, or what makes you unique.',
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 24),
 

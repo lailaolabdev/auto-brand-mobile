@@ -18,6 +18,7 @@ class BrandInfoScreen extends StatefulWidget {
 class _BrandInfoScreenState extends State<BrandInfoScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _descriptionController = TextEditingController();
 
   String _selectedIndustry = 'E-commerce';
   String _selectedTone = 'Friendly';
@@ -40,6 +41,7 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _descriptionController.dispose();
     super.dispose();
   }
 
@@ -54,6 +56,7 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
         '/brands',
         data: {
           'name': _nameController.text.trim(),
+          'description': _descriptionController.text.trim(),
           'industry': _selectedIndustry,
           'tone': _selectedTone,
         },
@@ -248,6 +251,26 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
                     }
                     return null;
                   },
+                ),
+                const SizedBox(height: 24),
+
+                // Brand Description
+                Text('Brand Description', style: AppTextStyles.caption),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _descriptionController,
+                  decoration: const InputDecoration(
+                    hintText: 'Tell us about your brand or yourself',
+                  ),
+                  maxLines: 3,
+                  maxLength: 500,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Great for personal branding! Describe what you do, your expertise, or what makes you unique.',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 24),
 

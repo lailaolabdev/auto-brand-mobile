@@ -64,6 +64,8 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
       List brands;
       if (brandsResponse.data is List) {
         brands = brandsResponse.data as List;
+      } else if (brandsResponse.data['brands'] != null) {
+        brands = brandsResponse.data['brands'] as List;
       } else if (brandsResponse.data['data'] != null) {
         brands = brandsResponse.data['data'] as List;
       } else {
