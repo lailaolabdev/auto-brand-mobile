@@ -2,11 +2,12 @@ class AppConstants {
   AppConstants._();
 
   // API Configuration
-  static const String apiBaseUrl = 'http://localhost:8080/api/v1';
+  static const String apiBaseUrl = 'https://90e5200a4d97.ngrok-free.app/api/v1';
 
   // For Android emulator use: http://10.0.2.2:8080/api/v1
   // For iOS simulator use: http://localhost:8080/api/v1
   // For physical device use: http://YOUR_IP:8080/api/v1
+  // For ngrok tunnel use: https://YOUR_NGROK_URL.ngrok-free.app/api/v1
 
   // Timeouts
   static const Duration connectionTimeout = Duration(seconds: 30);

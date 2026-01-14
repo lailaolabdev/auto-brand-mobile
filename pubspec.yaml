@@ -30,6 +30,7 @@ dependencies:
   
   # Image Handling
   image_picker: ^1.1.2
+  photo_view: ^0.15.0
   
   # WebView (temporarily disabled due to Xcode 14.2 compatibility - re-enable when implementing payment screen)
   # webview_flutter: ^4.7.0

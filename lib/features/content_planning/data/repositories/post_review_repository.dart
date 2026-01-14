@@ -179,7 +179,7 @@ class PostReviewRepository {
     }
   }
 
-  /// Send a chat message to regenerate content
+  /// Send a chat message to regenerate content (sync - legacy)
   Future<SendChatMessageResponse> sendChatMessage(
     String postId, 
     String message,
@@ -201,6 +201,43 @@ class PostReviewRepository {
       );
     } on DioException catch (e) {
       throw Exception(e.response?.data?['error'] ?? 'Failed to send message');
+    }
+  }
+
+  /// Send a chat message asynchronously (returns job immediately)
+  /// Progress updates will be received via WebSocket
+  Future<SendChatMessageAsyncResponse> sendChatMessageAsync(
+    String postId,
+    String message, {
+    String? quickAction,
+  }) async {
+    try {
+      final response = await _dio.post('/posts/$postId/chat/async', data: {
+        'message': message,
+        if (quickAction != null) 'quick_action': quickAction,
+      });
+
+      return SendChatMessageAsyncResponse(
+        message: response.data['message'] ?? 'Generation started',
+        jobId: response.data['job']?['id'] ?? '',
+        jobStatus: response.data['job']?['status'] ?? 'queued',
+        userMessage: response.data['user_message'] != null
+            ? ChatConversation.fromJson(response.data['user_message'])
+            : null,
+        changesPlanned: ChangesPlan(
+          textChange: response.data['changes_planned']?['text_change'] ?? false,
+          imageChange: response.data['changes_planned']?['image_change'] ?? false,
+        ),
+      );
+    } on DioException catch (e) {
+      // Handle conflict (job already running)
+      if (e.response?.statusCode == 409) {
+        throw JobAlreadyRunningException(
+          e.response?.data?['job_id'] ?? '',
+          e.response?.data?['error'] ?? 'A job is already running',
+        );
+      }
+      throw Exception(e.response?.data?['error'] ?? 'Failed to start generation');
     }
   }
 
@@ -432,7 +469,7 @@ class ChatHistoryResponse {
   });
 }
 
-/// Response for sending a chat message
+/// Response for sending a chat message (sync)
 class SendChatMessageResponse {
   final ChatConversation userMessage;
   final ChatConversation aiResponse;
@@ -451,3 +488,41 @@ class SendChatMessageResponse {
   });
 }
 
+/// Response for sending a chat message asynchronously
+class SendChatMessageAsyncResponse {
+  final String message;
+  final String jobId;
+  final String jobStatus;
+  final ChatConversation? userMessage;
+  final ChangesPlan changesPlanned;
+
+  SendChatMessageAsyncResponse({
+    required this.message,
+    required this.jobId,
+    required this.jobStatus,
+    this.userMessage,
+    required this.changesPlanned,
+  });
+}
+
+/// Changes that will be made by the job
+class ChangesPlan {
+  final bool textChange;
+  final bool imageChange;
+
+  ChangesPlan({
+    required this.textChange,
+    required this.imageChange,
+  });
+}
+
+/// Exception when a job is already running for the resource
+class JobAlreadyRunningException implements Exception {
+  final String jobId;
+  final String message;
+  
+  JobAlreadyRunningException(this.jobId, this.message);
+  
+  @override
+  String toString() => message;
+}

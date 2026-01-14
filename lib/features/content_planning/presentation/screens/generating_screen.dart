@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../core/services/global_websocket_service.dart';
 import '../../../../shared/widgets/app_dialog.dart';
 import '../../data/constants/packages_data.dart';
 import '../../domain/models/content_plan_model.dart';
@@ -39,8 +40,13 @@ class _GeneratingScreenState extends State<GeneratingScreen>
   int _postsGenerated = 0;
   int _totalPosts = 0;
   String? _planId;
-  Timer? _pollingTimer;
-  bool _isPolling = false;
+  
+  // WebSocket instead of polling
+  final GlobalWebSocketService _webSocketService = GlobalWebSocketService();
+  StreamSubscription<WebSocketEvent>? _wsSubscription;
+  Timer? _fallbackTimer; // Only used if WebSocket fails
+  bool _usingWebSocket = false;
+  
   late AnimationController _animationController;
 
   @override
@@ -51,14 +57,111 @@ class _GeneratingScreenState extends State<GeneratingScreen>
       vsync: this,
       duration: const Duration(seconds: 2),
     )..repeat(); // Continuous rotation
+    _connectWebSocket();
     _startGeneration();
   }
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
+    _wsSubscription?.cancel();
+    _fallbackTimer?.cancel();
+    if (_planId != null) {
+      _webSocketService.unsubscribeFromContentPlan(_planId!);
+    }
     _animationController.dispose();
     super.dispose();
+  }
+
+  /// Connect to WebSocket and listen for events
+  Future<void> _connectWebSocket() async {
+    try {
+      // Connect if not already connected
+      if (!_webSocketService.isConnected) {
+        await _webSocketService.connect();
+      }
+
+      // Listen for WebSocket events
+      _wsSubscription = _webSocketService.events.listen(_handleWebSocketEvent);
+      _usingWebSocket = true;
+      print('📡 [GENERATING] WebSocket connected, listening for events');
+    } catch (e) {
+      print('📡 [GENERATING] WebSocket connection failed: $e');
+      _usingWebSocket = false;
+    }
+  }
+
+  /// Handle incoming WebSocket events
+  void _handleWebSocketEvent(WebSocketEvent event) {
+    if (!mounted) return;
+
+    // Only process events for our plan
+    if (event.planId != _planId) return;
+
+    print('📡 [GENERATING] Received WS event: ${event.type}');
+
+    switch (event.type) {
+      case 'content_plan_progress':
+        _handleProgressEvent(event);
+        break;
+      case 'content_plan_completed':
+        _handleCompletedEvent(event);
+        break;
+      case 'content_plan_failed':
+        _handleFailedEvent(event);
+        break;
+    }
+  }
+
+  /// Handle progress update from WebSocket
+  void _handleProgressEvent(WebSocketEvent event) {
+    final progressPct = event.progressPercentage ?? 0;
+    final postsGenerated = event.postsGenerated ?? 0;
+    final postsCount = event.postsCount ?? _totalPosts;
+    final currentTheme = event.currentTheme ?? '';
+
+    print('📡 [GENERATING] Progress: $progressPct%, Posts: $postsGenerated/$postsCount');
+
+    if (!mounted) return;
+
+    setState(() {
+      _postsGenerated = postsGenerated;
+      _totalPosts = postsCount;
+    });
+
+    // Calculate progress (20% - 95% range for generation)
+    final genProgress = 0.2 + (progressPct / 100 * 0.75);
+    final themeName = _formatThemeName(currentTheme);
+
+    _updateProgress(
+      genProgress,
+      'Generating post $postsGenerated/$postsCount\n${themeName.isNotEmpty ? "Theme: $themeName" : ""}',
+    );
+  }
+
+  /// Handle completion from WebSocket
+  Future<void> _handleCompletedEvent(WebSocketEvent event) async {
+    print('📡 [GENERATING] Content plan completed!');
+    
+    // Cancel any fallback timer
+    _fallbackTimer?.cancel();
+
+    // Fetch full plan data from API
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get('/content-plans/$_planId');
+      final planData = Map<String, dynamic>.from(response.data);
+      await _handleSuccess(planData);
+    } catch (e) {
+      print('📡 [GENERATING] Error fetching completed plan: $e');
+      _handleError(e);
+    }
+  }
+
+  /// Handle failure from WebSocket
+  void _handleFailedEvent(WebSocketEvent event) {
+    final errorMsg = event.message ?? 'Generation failed unexpectedly';
+    print('📡 [GENERATING] Content plan failed: $errorMsg');
+    _handleError(Exception(errorMsg));
   }
 
   /// Start the content generation process
@@ -106,9 +209,20 @@ class _GeneratingScreenState extends State<GeneratingScreen>
           throw Exception('Plan ID not received from server');
         }
 
-        // Start polling for status
         await _updateProgress(0.15, 'AI is preparing to generate...');
-        _startPolling(brandId, _planId!);
+
+        // Subscribe to WebSocket events for this plan
+        if (_usingWebSocket && _webSocketService.isConnected) {
+          _webSocketService.subscribeToContentPlan(_planId!);
+          print('📡 [GENERATING] Subscribed to plan: $_planId');
+          
+          // Start fallback polling with longer interval (in case WS fails)
+          _startFallbackPolling(brandId, _planId!);
+        } else {
+          // Fallback to regular polling if WebSocket not available
+          print('📡 [GENERATING] WebSocket not available, using polling');
+          _startFallbackPolling(brandId, _planId!, useShortInterval: true);
+        }
       } else {
         throw Exception('Unexpected response: ${response.statusCode}');
       }
@@ -117,25 +231,28 @@ class _GeneratingScreenState extends State<GeneratingScreen>
     }
   }
 
-  /// Start polling for generation status
-  void _startPolling(String brandId, String planId) {
-    if (_isPolling) return;
-
-    _isPolling = true;
-
-    // Poll immediately first time
+  /// Start fallback polling (longer interval when WebSocket is active)
+  void _startFallbackPolling(String brandId, String planId, {bool useShortInterval = false}) {
+    _fallbackTimer?.cancel();
+    
+    // Check immediately first
     _checkStatus(brandId, planId);
 
-    // Then poll every 2 seconds
-    _pollingTimer = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => _checkStatus(brandId, planId),
-    );
+    // Use longer interval (10s) when WebSocket is active, shorter (3s) when it's the primary method
+    final interval = useShortInterval 
+        ? const Duration(seconds: 3) 
+        : const Duration(seconds: 10);
+    
+    _fallbackTimer = Timer.periodic(interval, (_) {
+      _checkStatus(brandId, planId);
+    });
+    
+    print('📡 [GENERATING] Fallback polling started (interval: ${interval.inSeconds}s)');
   }
 
-  /// Check generation status
+  /// Check generation status (fallback polling)
   Future<void> _checkStatus(String brandId, String planId) async {
-    if (!mounted || !_isPolling) return;
+    if (!mounted) return;
 
     try {
       final dio = DioClient().dio;
@@ -181,9 +298,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
       }
 
       print(
-          'Status Poll: $status, Posts: $postsGenerated/$postsCount, Progress: $progressPct%');
-      print(
-          'Raw response data: ${data.toString().substring(0, data.toString().length > 200 ? 200 : data.toString().length)}...');
+          '📡 [GENERATING] Fallback poll: $status, Posts: $postsGenerated/$postsCount, Progress: $progressPct%');
 
       if (!mounted) return;
 
@@ -223,12 +338,12 @@ class _GeneratingScreenState extends State<GeneratingScreen>
           throw Exception(errorMsg);
 
         default:
-          print('Unknown status: $status');
+          print('📡 [GENERATING] Unknown status: $status');
       }
     } on DioException catch (e) {
       if (e.type == DioExceptionType.receiveTimeout) {
         // Timeout during polling is OK, will retry
-        print('Polling timeout, will retry...');
+        print('📡 [GENERATING] Polling timeout, will retry...');
       } else {
         _handleError(e);
       }
@@ -239,9 +354,12 @@ class _GeneratingScreenState extends State<GeneratingScreen>
 
   /// Handle successful completion
   Future<void> _handleSuccess(Map<String, dynamic> planData) async {
-    // Stop polling
-    _pollingTimer?.cancel();
-    _isPolling = false;
+    // Stop polling and WebSocket subscription
+    _fallbackTimer?.cancel();
+    _wsSubscription?.cancel();
+    if (_planId != null) {
+      _webSocketService.unsubscribeFromContentPlan(_planId!);
+    }
 
     await _updateProgress(1.0, 'Complete! 🎉');
 
@@ -354,11 +472,14 @@ class _GeneratingScreenState extends State<GeneratingScreen>
 
   /// Handle errors
   void _handleError(dynamic error) {
-    print('ERROR - Content Generation: $error');
+    print('📡 [GENERATING] ERROR: $error');
 
-    // Stop polling
-    _pollingTimer?.cancel();
-    _isPolling = false;
+    // Stop polling and WebSocket subscription
+    _fallbackTimer?.cancel();
+    _wsSubscription?.cancel();
+    if (_planId != null) {
+      _webSocketService.unsubscribeFromContentPlan(_planId!);
+    }
 
     if (!mounted) return;
 
