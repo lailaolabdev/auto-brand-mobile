@@ -37,10 +37,9 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
     });
 
     try {
-      await Future.wait([
-        _loadCurrentBrand(),
-        _loadPlans(),
-      ]);
+      // Sequential loading: first load brand, then load plans for that brand
+      await _loadCurrentBrand();
+      await _loadPlans();
     } catch (e) {
       print('ERROR - Loading dashboard data: $e');
       setState(() => _hasError = true);
@@ -55,68 +54,94 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
       final response = await dio.get('/brands/current');
 
       final brandData = response.data['data'] ?? response.data;
-      setState(() {
-        _currentBrandName = brandData['name'] ?? 'My Brand';
-        _currentBrandId = brandData['id'] ?? '';
-      });
+      _currentBrandName = brandData['name'] ?? 'My Brand';
+      _currentBrandId = brandData['id'] ?? '';
+      
+      print('Plans Dashboard: Current brand loaded - $_currentBrandName ($_currentBrandId)');
     } catch (e) {
       print('ERROR - Loading current brand: $e');
+      // Try to get from storage as fallback
+      final storage = SecureStorage();
+      final storedBrandId = await storage.getCurrentBrandId();
+      if (storedBrandId != null && storedBrandId.isNotEmpty) {
+        _currentBrandId = storedBrandId;
+        print('Plans Dashboard: Using stored brand ID - $_currentBrandId');
+      }
     }
   }
 
   Future<void> _loadPlans() async {
+    // Use the brand ID from state (set by _loadCurrentBrand)
+    final brandId = _currentBrandId;
+    
+    if (brandId.isEmpty) {
+      print('⚠️ Plans Dashboard: No brand ID available, cannot load plans');
+      setState(() => _plans = []);
+      return;
+    }
+
+    print('Plans Dashboard: Loading plans for brand: $brandId');
+
     try {
-      // WORKAROUND: Backend doesn't have /brands/current/content-plans yet
-      // So we get plans from storage (saved from wizard)
-      final storage = SecureStorage();
-      final currentBrandId = await storage.getCurrentBrandId();
+      final dio = DioClient().dio;
+      final response = await dio.get('/brands/$brandId/content-plans');
 
-      // Try to get plans from storage first (saved from wizard)
-      final savedPlans = await storage.getAllPlans();
+      print('Plans Dashboard: API response status: ${response.statusCode}');
 
-      print(
-          'Plans Dashboard: Found ${savedPlans.length} total plans in storage');
-      print('Current brand ID: $currentBrandId');
+      // Parse response - API returns {"data": [...], "count": N}
+      List<dynamic> plansData = [];
+      if (response.data is Map) {
+        plansData = response.data['data'] ?? response.data['plans'] ?? [];
+      } else if (response.data is List) {
+        plansData = response.data;
+      }
 
-      if (savedPlans.isNotEmpty) {
-        final plans = <ContentPlanModel>[];
-        for (var planData in savedPlans) {
-          try {
-            print('\n--- Parsing plan: ${planData['id']} ---');
-            print('Plan brand_id: ${planData['brand_id']}');
-            print('Plan status: ${planData['status']}');
-            print('Plan keys: ${planData.keys.join(", ")}');
-
-            final plan = ContentPlanModel.fromJson(planData);
-
-            // Only show plans for current brand
-            if (plan.brandId == currentBrandId) {
-              plans.add(plan);
-              print('✅ Added plan to list: ${plan.name}');
-            } else {
-              print('⏭️  Skipped (different brand): ${plan.name}');
-            }
-          } catch (e, stackTrace) {
-            print('❌ ERROR - Parsing saved plan: $e');
-            print('Plan data: $planData');
-            print('Stack trace: $stackTrace');
-          }
+      final plans = <ContentPlanModel>[];
+      for (var planJson in plansData) {
+        try {
+          final plan = ContentPlanModel.fromJson(planJson);
+          plans.add(plan);
+        } catch (e) {
+          print('❌ ERROR - Parsing plan: $e');
         }
+      }
 
-        print(
-            '\n✅ Successfully loaded ${plans.length} of ${savedPlans.length} plans for current brand');
-        setState(() {
-          _plans = plans..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        });
-      } else {
-        // No saved plans, start empty
-        print('⚠️ No plans found in storage');
+      print('✅ Successfully loaded ${plans.length} plans from API for brand: $brandId');
+      setState(() {
+        _plans = plans..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      });
+    } catch (e, stackTrace) {
+      print('❌ ERROR - Loading plans from API: $e');
+      print('Stack trace: $stackTrace');
+      
+      // Fallback to local storage if API fails
+      try {
+        final storage = SecureStorage();
+        final savedPlans = await storage.getAllPlans();
+
+        if (savedPlans.isNotEmpty) {
+          final plans = <ContentPlanModel>[];
+          for (var planData in savedPlans) {
+            try {
+              final plan = ContentPlanModel.fromJson(planData);
+              if (plan.brandId == brandId) {
+                plans.add(plan);
+              }
+            } catch (e) {
+              print('❌ ERROR - Parsing saved plan: $e');
+            }
+          }
+          setState(() {
+            _plans = plans..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          });
+          print('✅ Loaded ${plans.length} plans from local storage (fallback)');
+        } else {
+          setState(() => _plans = []);
+        }
+      } catch (e) {
+        print('❌ ERROR - Loading from storage fallback: $e');
         setState(() => _plans = []);
       }
-    } catch (e, stackTrace) {
-      print('❌ ERROR - Loading plans: $e');
-      print('Stack trace: $stackTrace');
-      setState(() => _plans = []);
     }
   }
 
@@ -247,8 +272,23 @@ class _PlansDashboardScreenState extends State<PlansDashboardScreen> {
           : _hasError
               ? _buildErrorState()
               : _plans.isEmpty
-                  ? EmptyPlansState(onCreatePlan: _createNewPlan)
+                  ? _buildEmptyStateWithRefresh()
                   : _buildPlansList(),
+    );
+  }
+
+  Widget _buildEmptyStateWithRefresh() {
+    return RefreshIndicator(
+      onRefresh: _onRefresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: EmptyPlansState(onCreatePlan: _createNewPlan),
+          ),
+        ],
+      ),
     );
   }
 

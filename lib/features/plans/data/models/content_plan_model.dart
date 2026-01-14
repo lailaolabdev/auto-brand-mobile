@@ -41,43 +41,78 @@ class ContentPlanModel {
 
   // Parse from API response
   factory ContentPlanModel.fromJson(Map<String, dynamic> json) {
+    // Helper to safely parse dates
+    DateTime parseDate(dynamic value, DateTime fallback) {
+      if (value == null) return fallback;
+      try {
+        return DateTime.parse(value.toString());
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    // Helper to safely parse content mix
+    Map<String, int>? parseContentMix(dynamic value) {
+      if (value == null) return null;
+      try {
+        if (value is Map) {
+          return Map<String, int>.from(
+            value.map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
+          );
+        }
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    final now = DateTime.now();
+
     return ContentPlanModel(
-      id: json['id'] as String,
-      brandId: json['brand_id'] as String,
-      userId: json['user_id'] as String,
+      id: json['id']?.toString() ?? '',
+      brandId: json['brand_id']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
       name: _generatePlanName(json),
-      status: json['status'] as String? ?? 'active',
-      postsCount: json['posts_count'] as int? ?? 0,
-      startDate: DateTime.parse(json['start_date'] as String),
-      endDate: DateTime.parse(json['end_date'] as String),
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
+      status: json['status']?.toString() ?? 'active',
+      postsCount: (json['posts_count'] as num?)?.toInt() ?? 0,
+      startDate: parseDate(json['start_date'], now),
+      endDate: parseDate(json['end_date'], now.add(const Duration(days: 7))),
+      createdAt: parseDate(json['created_at'], now),
+      updatedAt: parseDate(json['updated_at'], now),
       goals: List<String>.from(json['goals'] ?? []),
       contentThemes: List<String>.from(json['content_themes'] ?? []),
-      targetAudience: json['target_audience'] as String? ?? '',
+      targetAudience: json['target_audience']?.toString() ?? '',
       postingTimes: List<String>.from(json['posting_times'] ?? []),
-      duration: json['duration'] as String? ?? '7_days',
-      contentMix: json['content_mix'] != null
-          ? Map<String, int>.from(json['content_mix'])
-          : null,
+      duration: json['duration']?.toString() ?? '7_days',
+      contentMix: parseContentMix(json['content_mix']),
     );
   }
 
   // Generate user-friendly plan name from metadata
   static String _generatePlanName(Map<String, dynamic> json) {
     // Try to get a custom name first
-    if (json['name'] != null && (json['name'] as String).isNotEmpty) {
-      return json['name'];
+    if (json['name'] != null && json['name'].toString().isNotEmpty) {
+      return json['name'].toString();
     }
 
     // Generate from duration and date
-    final duration = json['duration'] as String? ?? '7_days';
-    final startDate = DateTime.parse(json['start_date'] as String);
+    final duration = json['duration']?.toString() ?? '7_days';
+    
+    DateTime startDate;
+    try {
+      startDate = DateTime.parse(json['start_date'].toString());
+    } catch (e) {
+      startDate = DateTime.now();
+    }
 
     final monthName = _getMonthName(startDate.month);
     final year = startDate.year;
 
     switch (duration) {
+      case '1_day':
+        return '1-Day Plan • $monthName $year';
+      case '3_days':
+        return '3-Day Plan • $monthName $year';
       case '7_days':
         return '7-Day Plan • $monthName $year';
       case '1_month':
