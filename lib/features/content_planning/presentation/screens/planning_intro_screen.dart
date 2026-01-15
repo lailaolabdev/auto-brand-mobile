@@ -132,33 +132,16 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
         // If skip, continue
       }
 
-      // All checks passed or skipped - proceed to product selection if has products
+      // All checks passed or skipped - proceed to guided discovery
       if (!mounted) return;
 
-      if (status.hasProducts && status.products.length > 1) {
-        // Multiple products - show selection screen
-        context.push('/content-planning/products');
-      } else if (status.hasProducts && status.products.length == 1) {
-        // Single product - auto-select and go to goals
-        context.push(
-          '/content-planning/goals',
-          extra: {'selectedProductIds': [status.products.first.id]},
-        );
-      } else {
-        // No products - go directly to goals
-        context.push(
-          '/content-planning/goals',
-          extra: {'selectedProductIds': <String>[]},
-        );
-      }
+      // Navigate to the new AI-guided discovery screen
+      context.push('/content-planning/discover');
     } catch (e) {
       print('Error checking setup: $e');
-      // On error, proceed to goals anyway
+      // On error, proceed to discovery screen anyway
       if (mounted) {
-        context.push(
-          '/content-planning/goals',
-          extra: {'selectedProductIds': <String>[]},
-        );
+        context.push('/content-planning/discover');
       }
     } finally {
       if (mounted) {

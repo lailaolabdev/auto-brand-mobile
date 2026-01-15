@@ -312,36 +312,21 @@ class ReviewConfirmScreen extends StatelessWidget {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: () {
-                  if (isFreeTriel) {
-                    // Free trial - go directly to generate
-                    context.push(
-                      '/content-planning/generating',
-                      extra: {
-                        'selectedProductIds': selectedProductIds,
-                        'goals': goals,
-                        'themes': themes,
-                        'audience': audience,
-                        'times': times,
-                        'package': package,
-                      },
-                    );
-                  } else {
-                    // Paid plan - go to payment
-                    context.push(
-                      '/content-planning/payment',
-                      extra: {
-                        'selectedProductIds': selectedProductIds,
-                        'goals': goals,
-                        'themes': themes,
-                        'audience': audience,
-                        'times': times,
-                        'package': package,
-                        'price': price,
-                        'currency': currency,
-                        'currencySymbol': currencySymbol,
-                      },
-                    );
-                  }
+                  // Navigate to premium payment screen for both free and paid
+                  context.push(
+                    '/content-planning/premium-payment',
+                    extra: {
+                      'selectedProductIds': selectedProductIds,
+                      'goals': goals,
+                      'themes': themes,
+                      'duration': '${package.durationDays}_days',
+                      'frequency': 'light',
+                      'totalPosts': package.postsCount,
+                      'totalPrice': price,
+                      'isFree': isFreeTriel,
+                      'postingTimes': times,
+                    },
+                  );
                 },
                 icon: Icon(isFreeTriel ? Icons.auto_awesome : Icons.payment),
                 label: Text(

@@ -36,8 +36,13 @@ import '../../features/content_planning/presentation/screens/review_confirm_scre
 import '../../features/content_planning/presentation/screens/generating_screen.dart';
 import '../../features/content_planning/presentation/screens/success_screen.dart';
 import '../../features/content_planning/presentation/screens/payment_screen.dart';
+import '../../features/content_planning/presentation/screens/premium_payment_screen.dart';
 import '../../features/content_planning/presentation/screens/post_review_screen.dart';
 import '../../features/content_planning/presentation/screens/post_chat_screen.dart';
+import '../../features/content_planning/presentation/screens/plan_chat_screen.dart';
+import '../../features/content_planning/presentation/screens/guided_discovery_screen.dart';
+import '../../features/content_planning/presentation/screens/ai_strategy_screen.dart';
+import '../../features/content_planning/data/models/plan_discovery_model.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
 import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
@@ -101,6 +106,31 @@ class AppRouter {
       GoRoute(
         path: '/content-planning/intro',
         builder: (context, state) => const PlanningIntroScreen(),
+      ),
+      // NEW: Chat-based plan creation (conversational UI)
+      GoRoute(
+        path: '/content-planning/chat',
+        builder: (context, state) => const PlanChatScreen(),
+      ),
+      // NEW: Guided discovery flow (AI-guided wizard)
+      GoRoute(
+        path: '/content-planning/discover',
+        builder: (context, state) => const GuidedDiscoveryScreen(),
+      ),
+      // NEW: AI Strategy screen (shows generated strategy)
+      GoRoute(
+        path: '/content-planning/strategy',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final input = extra?['input'] as PlanDiscoveryInput?;
+          final options = extra?['options'] as PlanDiscoveryOptions?;
+          if (input == null) {
+            return const Scaffold(
+              body: Center(child: Text('Missing discovery input')),
+            );
+          }
+          return AIStrategyScreen(input: input, options: options);
+        },
       ),
       // NEW: Product selection for content planning
       GoRoute(
@@ -255,6 +285,43 @@ class AppRouter {
             price: price,
             currency: currency,
             currencySymbol: currencySymbol,
+          );
+        },
+      ),
+      // NEW: Premium payment screen (modern checkout experience)
+      GoRoute(
+        path: '/content-planning/premium-payment',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final duration = extra?['duration'] as String? ?? '7_days';
+          final frequency = extra?['frequency'] as String? ?? 'light';
+          final totalPosts = extra?['totalPosts'] as int? ?? 7;
+          final totalPrice = (extra?['totalPrice'] as num?)?.toDouble() ?? 0.0;
+          final isFree = extra?['isFree'] as bool? ?? false;
+          final postingTimes = (extra?['postingTimes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? ['19:00'];
+          final description = extra?['description'] as String?;
+          return PremiumPaymentScreen(
+            selectedProductIds: selectedProductIds,
+            goals: goals,
+            themes: themes,
+            duration: duration,
+            frequency: frequency,
+            totalPosts: totalPosts,
+            totalPrice: totalPrice,
+            isFree: isFree,
+            postingTimes: postingTimes,
+            description: description,
           );
         },
       ),

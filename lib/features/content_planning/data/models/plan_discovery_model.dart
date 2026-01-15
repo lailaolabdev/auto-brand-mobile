@@ -1,0 +1,332 @@
+import 'package:flutter/foundation.dart';
+
+/// Persona option - "Who are you?"
+@immutable
+class PlanPersona {
+  final String id;
+  final String emoji;
+  final String title;
+  final String subtitle;
+  final String? description;
+  final String? exampleIntro;
+  final List<String> contentFocus;
+  final int sortOrder;
+  final bool isActive;
+
+  const PlanPersona({
+    required this.id,
+    required this.emoji,
+    required this.title,
+    required this.subtitle,
+    this.description,
+    this.exampleIntro,
+    this.contentFocus = const [],
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory PlanPersona.fromJson(Map<String, dynamic> json) {
+    return PlanPersona(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String,
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      description: json['description'] as String?,
+      exampleIntro: json['example_intro'] as String?,
+      contentFocus: (json['content_focus'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Success goal option - "What would success look like?"
+@immutable
+class PlanSuccessGoal {
+  final String id;
+  final String emoji;
+  final String title;
+  final String subtitle;
+  final String? description;
+  final String? recommendedFrequency;
+  final Map<String, dynamic>? recommendedContentMix;
+  final int sortOrder;
+  final bool isActive;
+
+  const PlanSuccessGoal({
+    required this.id,
+    required this.emoji,
+    required this.title,
+    required this.subtitle,
+    this.description,
+    this.recommendedFrequency,
+    this.recommendedContentMix,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory PlanSuccessGoal.fromJson(Map<String, dynamic> json) {
+    return PlanSuccessGoal(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String,
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      description: json['description'] as String?,
+      recommendedFrequency: json['recommended_frequency'] as String?,
+      recommendedContentMix: json['recommended_content_mix'] as Map<String, dynamic>?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Comfort level option - "How comfortable are you on camera?"
+@immutable
+class PlanComfortLevel {
+  final String id;
+  final String emoji;
+  final String title;
+  final String subtitle;
+  final String? imageStyleHint;
+  final String? contentStyleHint;
+  final int sortOrder;
+  final bool isActive;
+
+  const PlanComfortLevel({
+    required this.id,
+    required this.emoji,
+    required this.title,
+    required this.subtitle,
+    this.imageStyleHint,
+    this.contentStyleHint,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory PlanComfortLevel.fromJson(Map<String, dynamic> json) {
+    return PlanComfortLevel(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String,
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      imageStyleHint: json['image_style_hint'] as String?,
+      contentStyleHint: json['content_style_hint'] as String?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Visual style option - "Which visual style feels like you?"
+@immutable
+class PlanVisualStyle {
+  final String id;
+  final String emoji;
+  final String title;
+  final String subtitle;
+  final String? previewImageUrl;
+  final List<String> colorPalette;
+  final String? imagePromptHints;
+  final String? fontStyle;
+  final int sortOrder;
+  final bool isActive;
+
+  const PlanVisualStyle({
+    required this.id,
+    required this.emoji,
+    required this.title,
+    required this.subtitle,
+    this.previewImageUrl,
+    this.colorPalette = const [],
+    this.imagePromptHints,
+    this.fontStyle,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory PlanVisualStyle.fromJson(Map<String, dynamic> json) {
+    return PlanVisualStyle(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String,
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      previewImageUrl: json['preview_image_url'] as String?,
+      colorPalette: (json['color_palette'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      imagePromptHints: json['image_prompt_hints'] as String?,
+      fontStyle: json['font_style'] as String?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Posting schedule option
+@immutable
+class PlanPostingSchedule {
+  final String id;
+  final String title;
+  final int postsPerDay;
+  final List<String> postingTimes;
+  final List<String> bestFor;
+  final String? description;
+  final int sortOrder;
+  final bool isActive;
+
+  const PlanPostingSchedule({
+    required this.id,
+    required this.title,
+    required this.postsPerDay,
+    this.postingTimes = const [],
+    this.bestFor = const [],
+    this.description,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory PlanPostingSchedule.fromJson(Map<String, dynamic> json) {
+    return PlanPostingSchedule(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      postsPerDay: json['posts_per_day'] as int,
+      postingTimes: (json['posting_times'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      bestFor: (json['best_for'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      description: json['description'] as String?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// All discovery options bundled together
+@immutable
+class PlanDiscoveryOptions {
+  final List<PlanPersona> personas;
+  final List<PlanSuccessGoal> successGoals;
+  final List<PlanComfortLevel> comfortLevels;
+  final List<PlanVisualStyle> visualStyles;
+  final List<PlanPostingSchedule> postingSchedules;
+
+  const PlanDiscoveryOptions({
+    this.personas = const [],
+    this.successGoals = const [],
+    this.comfortLevels = const [],
+    this.visualStyles = const [],
+    this.postingSchedules = const [],
+  });
+
+  factory PlanDiscoveryOptions.fromJson(Map<String, dynamic> json) {
+    return PlanDiscoveryOptions(
+      personas: (json['personas'] as List<dynamic>?)
+              ?.map((e) => PlanPersona.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      successGoals: (json['success_goals'] as List<dynamic>?)
+              ?.map((e) => PlanSuccessGoal.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      comfortLevels: (json['comfort_levels'] as List<dynamic>?)
+              ?.map((e) => PlanComfortLevel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      visualStyles: (json['visual_styles'] as List<dynamic>?)
+              ?.map((e) => PlanVisualStyle.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      postingSchedules: (json['posting_schedules'] as List<dynamic>?)
+              ?.map((e) => PlanPostingSchedule.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+    );
+  }
+}
+
+/// AI Generated Strategy from backend
+@immutable
+class AIGeneratedStrategy {
+  final String contentFocus;
+  final Map<String, int> contentMix;
+  final String visualStyle;
+  final String postingSchedule;
+  final List<String> postingTimes;
+  final String toneOfVoice;
+  final List<String> sampleTopics;
+  final String imageStyle;
+  final List<String> recommendations;
+
+  const AIGeneratedStrategy({
+    required this.contentFocus,
+    this.contentMix = const {},
+    required this.visualStyle,
+    required this.postingSchedule,
+    this.postingTimes = const [],
+    required this.toneOfVoice,
+    this.sampleTopics = const [],
+    required this.imageStyle,
+    this.recommendations = const [],
+  });
+
+  factory AIGeneratedStrategy.fromJson(Map<String, dynamic> json) {
+    return AIGeneratedStrategy(
+      contentFocus: json['content_focus'] as String? ?? '',
+      contentMix: (json['content_mix'] as Map<String, dynamic>?)
+              ?.map((k, v) => MapEntry(k, v as int)) ??
+          {},
+      visualStyle: json['visual_style'] as String? ?? '',
+      postingSchedule: json['posting_schedule'] as String? ?? '',
+      postingTimes: (json['posting_times'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      toneOfVoice: json['tone_of_voice'] as String? ?? '',
+      sampleTopics: (json['sample_topics'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      imageStyle: json['image_style'] as String? ?? '',
+      recommendations: (json['recommendations'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+    );
+  }
+}
+
+/// User's discovery input
+@immutable
+class PlanDiscoveryInput {
+  final String personaId;
+  final String userIntro;
+  final String successGoalId;
+  final String comfortLevelId;
+  final String visualStyleId;
+
+  const PlanDiscoveryInput({
+    required this.personaId,
+    required this.userIntro,
+    required this.successGoalId,
+    required this.comfortLevelId,
+    required this.visualStyleId,
+  });
+
+  Map<String, dynamic> toJson() {
+    return {
+      'persona_id': personaId,
+      'user_intro': userIntro,
+      'success_goal_id': successGoalId,
+      'comfort_level_id': comfortLevelId,
+      'visual_style_id': visualStyleId,
+    };
+  }
+}
