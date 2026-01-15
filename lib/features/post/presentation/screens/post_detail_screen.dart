@@ -19,20 +19,34 @@ class PostDetailScreen extends StatefulWidget {
 class _PostDetailScreenState extends State<PostDetailScreen> {
   bool _isLoading = true;
   bool _isUpdating = false;
+  bool _isEditing = false;
+  bool _hasChanges = false;
   Post? _post;
   late TextEditingController _captionController;
+  String _originalCaption = '';
+  final FocusNode _captionFocusNode = FocusNode();
 
   @override
   void initState() {
     super.initState();
     _captionController = TextEditingController();
+    _captionController.addListener(_onCaptionChanged);
     _loadPost();
   }
 
   @override
   void dispose() {
+    _captionController.removeListener(_onCaptionChanged);
     _captionController.dispose();
+    _captionFocusNode.dispose();
     super.dispose();
+  }
+  
+  void _onCaptionChanged() {
+    final hasChanges = _captionController.text != _originalCaption;
+    if (hasChanges != _hasChanges) {
+      setState(() => _hasChanges = hasChanges);
+    }
   }
 
   Future<void> _loadPost() async {
@@ -45,6 +59,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       setState(() {
         _post = Post.fromJson(response.data);
         _captionController.text = _post!.caption;
+        _originalCaption = _post!.caption;
+        _hasChanges = false;
+        _isEditing = false;
       });
     } catch (e) {
       if (mounted) {
@@ -59,7 +76,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   Future<void> _updateCaption() async {
-    if (_post == null) return;
+    if (_post == null || !_hasChanges) return;
 
     setState(() => _isUpdating = true);
 
@@ -71,10 +88,27 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Caption updated')));
-        await _loadPost();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Text('Caption saved!'),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        // Update original caption so hasChanges becomes false
+        setState(() {
+          _originalCaption = _captionController.text;
+          _hasChanges = false;
+          _isEditing = false;
+        });
+        _captionFocusNode.unfocus();
       }
     } catch (e) {
       if (mounted) {
@@ -85,6 +119,15 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     } finally {
       setState(() => _isUpdating = false);
     }
+  }
+  
+  void _cancelEditing() {
+    setState(() {
+      _captionController.text = _originalCaption;
+      _hasChanges = false;
+      _isEditing = false;
+    });
+    _captionFocusNode.unfocus();
   }
 
   Future<void> _approvePost() async {
@@ -148,11 +191,22 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         backgroundColor: AppColors.background,
         title: const Text('Post Details'),
         actions: [
-          if (_post!.status == 'draft')
-            TextButton(
-              onPressed: _isUpdating ? null : _updateCaption,
-              child: const Text('Save'),
+          // Show status chip
+          Container(
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: _getStatusColor(_post!.status).withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Text(
+              _post!.status.capitalize(),
+              style: AppTextStyles.small.copyWith(
+                color: _getStatusColor(_post!.status),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -196,89 +250,170 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Status & Platform
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _getStatusColor(
-                            _post!.status,
-                          ).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          _post!.status.toUpperCase(),
-                          style: AppTextStyles.small.copyWith(
-                            color: _getStatusColor(_post!.status),
-                            fontWeight: FontWeight.w600,
+                  // Platform & Scheduled Time Row
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        // Platform Icon
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: _getPlatformColor(_post!.platformTarget).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            _getPlatformIcon(_post!.platformTarget),
+                            size: 22,
+                            color: _getPlatformColor(_post!.platformTarget),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        _getPlatformIcon(_post!.platformTarget),
-                        size: 20,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _post!.platformTarget.capitalize(),
-                        style: AppTextStyles.body,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Scheduled Time
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.schedule,
-                        size: 20,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        DateFormat(
-                          'EEEE, MMM d, yyyy • HH:mm',
-                        ).format(_post!.scheduledTime),
-                        style: AppTextStyles.body.copyWith(
-                          color: AppColors.textSecondary,
+                        const SizedBox(width: 12),
+                        // Platform & Time Info
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _post!.platformTarget.toUpperCase(),
+                                style: AppTextStyles.small.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: _getPlatformColor(_post!.platformTarget),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.schedule,
+                                    size: 14,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    DateFormat('MMM d, yyyy • h:mm a').format(_post!.scheduledTime),
+                                    style: AppTextStyles.small.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Caption Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Caption', style: AppTextStyles.caption),
+                      if (_post!.status == 'pending' || _post!.status == 'draft')
+                        Text(
+                          'Tap to edit',
+                          style: AppTextStyles.small.copyWith(
+                            color: AppColors.primary,
+                          ),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-
-                  // Caption
-                  Text('Caption', style: AppTextStyles.caption),
                   const SizedBox(height: 8),
 
-                  if (_post!.status == 'draft')
-                    TextFormField(
-                      controller: _captionController,
-                      maxLines: 5,
-                      decoration: const InputDecoration(
-                        hintText: 'Edit your caption...',
-                      ),
-                    )
-                  else
-                    Container(
+                  // Tappable/Editable Caption Box
+                  GestureDetector(
+                    onTap: (_post!.status == 'pending' || _post!.status == 'draft') 
+                        ? () {
+                            setState(() => _isEditing = true);
+                            _captionFocusNode.requestFocus();
+                          }
+                        : null,
+                    child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: _isEditing 
+                            ? AppColors.surface 
+                            : AppColors.surface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(12),
+                        border: _isEditing 
+                            ? Border.all(color: AppColors.primary, width: 2)
+                            : _hasChanges
+                                ? Border.all(color: AppColors.warning, width: 2)
+                                : Border.all(color: Colors.transparent),
                       ),
-                      child: Text(_post!.caption, style: AppTextStyles.body),
+                      child: (_post!.status == 'pending' || _post!.status == 'draft')
+                          ? TextField(
+                              controller: _captionController,
+                              focusNode: _captionFocusNode,
+                              maxLines: null,
+                              minLines: 4,
+                              style: AppTextStyles.body,
+                              decoration: InputDecoration(
+                                hintText: 'Write your caption...',
+                                hintStyle: AppTextStyles.body.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              onTap: () {
+                                setState(() => _isEditing = true);
+                              },
+                            )
+                          : Text(_post!.caption, style: AppTextStyles.body),
                     ),
+                  ),
+                  
+                  // Save/Cancel buttons - only show when there are changes
+                  if (_hasChanges) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isUpdating ? null : _cancelEditing,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.textSecondary,
+                            ),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton.icon(
+                            onPressed: _isUpdating ? null : _updateCaption,
+                            icon: _isUpdating
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.save, size: 18),
+                            label: const Text('Save Changes'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.success,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 24),
 
-                  // Actions (only for draft posts)
-                  if (_post!.status == 'draft') ...[
+                  // Actions (for draft and pending posts)
+                  if (_post!.status == 'draft' || _post!.status == 'pending') ...[
                     ElevatedButton.icon(
                       onPressed: _isUpdating ? null : _approvePost,
                       icon: _isUpdating
@@ -397,6 +532,19 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         return Icons.music_note;
       default:
         return Icons.share;
+    }
+  }
+  
+  Color _getPlatformColor(String platform) {
+    switch (platform.toLowerCase()) {
+      case 'facebook':
+        return const Color(0xFF1877F2);
+      case 'instagram':
+        return const Color(0xFFE4405F);
+      case 'tiktok':
+        return Colors.black;
+      default:
+        return AppColors.primary;
     }
   }
 }

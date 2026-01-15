@@ -76,5 +76,11 @@
 		<string>instagram</string>
 		<string>instagram-stories</string>
 	</array>
+	
+	<!-- App Tracking Transparency - Required for Regular Facebook Login (not Limited Login) -->
+	<!-- This allows the app to request permission to track user data across apps -->
+	<!-- Without this, iOS 14+ will use Limited Login which doesn't work with server-side Graph API -->
+	<key>NSUserTrackingUsageDescription</key>
+	<string>This identifier will be used to deliver personalized ads and improve your social media connection experience.</string>
 </dict>
 </plist>

@@ -75,15 +75,24 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
   }
 
   /// Connect with Facebook SDK and navigate to page selection
+  /// Uses REGULAR login mode (not Limited Login) for server-side API access
   Future<void> _connectWithFacebook() async {
     if (_isConnecting || _isDisposed) return;
     setState(() => _isConnecting = true);
 
     try {
-      // Login with Facebook SDK
+      // First, check if already logged in and log out to ensure fresh token
+      final currentToken = await FacebookAuth.instance.accessToken;
+      if (currentToken != null) {
+        await FacebookAuth.instance.logOut();
+      }
+      
+      // Login with Facebook SDK using REGULAR login behavior
+      // This ensures we get a proper access token for Graph API server-side calls
       final result = await FacebookAuth.instance.login(
         permissions:
             _platforms.firstWhere((p) => p.platform == 'facebook').permissions,
+        loginBehavior: LoginBehavior.nativeWithFallback, // Use regular login, not Limited Login
       );
 
       if (_isDisposed) return;
@@ -92,6 +101,11 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
         final accessToken = result.accessToken?.token;
         final userData = await FacebookAuth.instance.getUserData();
         final userName = userData['name'] as String?;
+
+        print('✅ [FACEBOOK] Login successful');
+        print('   Token type: ${result.accessToken?.runtimeType}');
+        print('   Has token: ${accessToken != null}');
+        print('   Token length: ${accessToken?.length ?? 0}');
 
         if (accessToken != null && mounted && !_isDisposed) {
           // Navigate to page selection screen
@@ -107,12 +121,21 @@ class _ConnectAccountsScreenState extends ConsumerState<ConnectAccountsScreen> {
           if (success == true && mounted && !_isDisposed) {
             AppSnackBar.showSuccess(context, 'Pages connected successfully!');
           }
+        } else {
+          print('❌ [FACEBOOK] No access token received');
+          if (mounted && !_isDisposed) {
+            AppSnackBar.showError(
+              context,
+              'Could not get access token. Please try again.',
+            );
+          }
         }
       } else if (result.status == LoginStatus.cancelled) {
         if (mounted && !_isDisposed) {
           AppSnackBar.showInfo(context, 'Login cancelled');
         }
       } else {
+        print('❌ [FACEBOOK] Login failed: ${result.message}');
         throw Exception(result.message ?? 'Facebook login failed');
       }
     } catch (e) {
