@@ -43,6 +43,7 @@ import '../../features/content_planning/presentation/screens/plan_chat_screen.da
 import '../../features/content_planning/presentation/screens/guided_discovery_screen.dart';
 import '../../features/content_planning/presentation/screens/ai_strategy_screen.dart';
 import '../../features/content_planning/data/models/plan_discovery_model.dart';
+import '../../features/content_planning/data/models/brand_setup_model.dart';
 import '../../features/content_planning/data/constants/packages_data.dart';
 import '../../features/instant_post/presentation/screens/instant_post_input_screen.dart';
 import '../../features/instant_post/presentation/screens/instant_post_preview_screen.dart';
@@ -124,12 +125,17 @@ class AppRouter {
           final extra = state.extra as Map<String, dynamic>?;
           final input = extra?['input'] as PlanDiscoveryInput?;
           final options = extra?['options'] as PlanDiscoveryOptions?;
+          final brandStatus = extra?['brandStatus'] as BrandSetupStatus?;
           if (input == null) {
             return const Scaffold(
               body: Center(child: Text('Missing discovery input')),
             );
           }
-          return AIStrategyScreen(input: input, options: options);
+          return AIStrategyScreen(
+            input: input, 
+            options: options,
+            brandStatus: brandStatus,
+          );
         },
       ),
       // NEW: Product selection for content planning

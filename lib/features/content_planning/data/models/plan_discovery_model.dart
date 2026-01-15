@@ -303,7 +303,7 @@ class AIGeneratedStrategy {
   }
 }
 
-/// User's discovery input
+/// User's discovery input (basic)
 @immutable
 class PlanDiscoveryInput {
   final String personaId;
@@ -327,6 +327,93 @@ class PlanDiscoveryInput {
       'success_goal_id': successGoalId,
       'comfort_level_id': comfortLevelId,
       'visual_style_id': visualStyleId,
+    };
+  }
+}
+
+/// User's discovery input with FULL context for AI
+/// Includes brand assets, products, host images for better AI generation
+@immutable
+class PlanDiscoveryInputFull extends PlanDiscoveryInput {
+  // Asset context
+  final bool hasProducts;
+  final int productCount;
+  final List<String> selectedProductIds;
+  final bool hasHostImages;
+  final int hostImageCount;
+  final bool hasLogo;
+  
+  // Product details for AI context
+  final List<ProductInfo> products;
+
+  const PlanDiscoveryInputFull({
+    required super.personaId,
+    required super.userIntro,
+    required super.successGoalId,
+    required super.comfortLevelId,
+    required super.visualStyleId,
+    required this.hasProducts,
+    required this.productCount,
+    required this.selectedProductIds,
+    required this.hasHostImages,
+    required this.hostImageCount,
+    required this.hasLogo,
+    required this.products,
+  });
+
+  @override
+  Map<String, dynamic> toJson() {
+    return {
+      ...super.toJson(),
+      'has_products': hasProducts,
+      'product_count': productCount,
+      'selected_product_ids': selectedProductIds,
+      'has_host_images': hasHostImages,
+      'host_image_count': hostImageCount,
+      'has_logo': hasLogo,
+      'products': products.map((p) => p.toJson()).toList(),
+    };
+  }
+}
+
+/// Product info for AI context
+@immutable
+class ProductInfo {
+  final String id;
+  final String name;
+  final String? description;
+  final String? imageUrl;
+  final double? price;
+  final String? category;
+
+  const ProductInfo({
+    required this.id,
+    required this.name,
+    this.description,
+    this.imageUrl,
+    this.price,
+    this.category,
+  });
+
+  factory ProductInfo.fromJson(Map<String, dynamic> json) {
+    return ProductInfo(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? '',
+      description: json['description'] as String?,
+      imageUrl: json['image_url'] as String?,
+      price: (json['price'] as num?)?.toDouble(),
+      category: json['category'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'description': description,
+      'image_url': imageUrl,
+      'price': price,
+      'category': category,
     };
   }
 }

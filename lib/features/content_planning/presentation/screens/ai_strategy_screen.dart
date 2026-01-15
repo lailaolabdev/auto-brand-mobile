@@ -3,20 +3,24 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../data/models/plan_discovery_model.dart';
+import '../../data/models/brand_setup_model.dart';
 import '../../data/repositories/plan_discovery_repository.dart';
 import '../../data/repositories/pricing_repository.dart';
 import '../../data/models/pricing_model.dart';
 
 /// AI-Generated Strategy Screen
 /// Shows the personalized content strategy and allows user to proceed to payment
+/// Displays all assets being used for AI generation
 class AIStrategyScreen extends StatefulWidget {
   final PlanDiscoveryInput input;
   final PlanDiscoveryOptions? options;
+  final BrandSetupStatus? brandStatus;
 
   const AIStrategyScreen({
     super.key,
     required this.input,
     this.options,
+    this.brandStatus,
   });
 
   @override
@@ -39,6 +43,14 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
 
   late AnimationController _animationController;
 
+  // Get full input if available
+  PlanDiscoveryInputFull? get _fullInput {
+    if (widget.input is PlanDiscoveryInputFull) {
+      return widget.input as PlanDiscoveryInputFull;
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -57,9 +69,14 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
 
   Future<void> _loadStrategy() async {
     try {
+      // Use full strategy generation if we have full input
+      final strategyFuture = _fullInput != null
+          ? _discoveryRepository.generateStrategyFull(_fullInput!)
+          : _discoveryRepository.generateStrategy(widget.input);
+
       // Load both strategy and pricing in parallel
       final results = await Future.wait([
-        _discoveryRepository.generateStrategy(widget.input),
+        strategyFuture,
         _pricingRepository.getContentPlanPricing(currency: 'LAK'),
       ]);
 
@@ -96,7 +113,7 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
     if (_result == null || _currentPricing == null) return;
 
     context.push('/content-planning/premium-payment', extra: {
-      'selectedProductIds': <String>[],
+      'selectedProductIds': _fullInput?.selectedProductIds ?? <String>[],
       'goals': [widget.input.successGoalId],
       'themes': _result!.persona.contentFocus,
       'duration': _selectedDuration,
@@ -107,7 +124,21 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
       'totalPrice': _currentPricing!.price,
       'isFree': _currentPricing!.isFree,
       'discoveryInput': widget.input.toJson(),
-      'aiStrategy': _result!.strategy,
+      'aiStrategy': {
+        'content_focus': _result!.strategy.contentFocus,
+        'content_mix': _result!.strategy.contentMix,
+        'visual_style': _result!.strategy.visualStyle,
+        'posting_schedule': _result!.strategy.postingSchedule,
+        'posting_times': _result!.strategy.postingTimes,
+        'tone_of_voice': _result!.strategy.toneOfVoice,
+        'image_style': _result!.strategy.imageStyle,
+        'recommendations': _result!.strategy.recommendations,
+      },
+      // Pass asset context
+      'hasProducts': _fullInput?.hasProducts ?? widget.brandStatus?.hasProducts ?? false,
+      'productCount': _fullInput?.productCount ?? widget.brandStatus?.productCount ?? 0,
+      'hasHostImages': _fullInput?.hasHostImages ?? widget.brandStatus?.hasHostImages ?? false,
+      'hostImageCount': _fullInput?.hostImageCount ?? widget.brandStatus?.hostImageCount ?? 0,
     });
   }
 
@@ -217,6 +248,10 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
               children: [
                 // Strategy header
                 _buildStrategyHeader(),
+                const SizedBox(height: 24),
+
+                // Assets being used
+                _buildAssetsSection(),
                 const SizedBox(height: 24),
 
                 // Content mix
@@ -340,6 +375,100 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
           ),
         ],
       ),
+    );
+  }
+
+  /// Shows what assets the AI will use for content generation
+  Widget _buildAssetsSection() {
+    final hasProducts = _fullInput?.hasProducts ?? widget.brandStatus?.hasProducts ?? false;
+    final productCount = _fullInput?.productCount ?? widget.brandStatus?.productCount ?? 0;
+    final hasHostImages = _fullInput?.hasHostImages ?? widget.brandStatus?.hasHostImages ?? false;
+    final hostImageCount = _fullInput?.hostImageCount ?? widget.brandStatus?.hostImageCount ?? 0;
+
+    // Only show if there are assets
+    if (!hasProducts && !hasHostImages) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '🎨 Assets AI Will Use',
+          style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.success.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.success.withValues(alpha: 0.2)),
+          ),
+          child: Column(
+            children: [
+              if (hasProducts)
+                _buildAssetRow(
+                  icon: Icons.inventory_2,
+                  title: '$productCount Products',
+                  subtitle: 'Product images & details for content',
+                ),
+              if (hasProducts && hasHostImages) const SizedBox(height: 12),
+              if (hasHostImages)
+                _buildAssetRow(
+                  icon: Icons.person,
+                  title: '$hostImageCount Host Photos',
+                  subtitle: widget.input.comfortLevelId == 'behind_scenes'
+                      ? 'Used for workspace & team shots'
+                      : 'Used for personalized content',
+                ),
+              const SizedBox(height: 12),
+              _buildAssetRow(
+                icon: Icons.brush,
+                title: _result?.visualStyle.title ?? 'Visual Style',
+                subtitle: _result?.visualStyle.imagePromptHints ?? '',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAssetRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: AppColors.success.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: AppColors.success, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                subtitle,
+                style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        Icon(Icons.check_circle, color: AppColors.success, size: 20),
+      ],
     );
   }
 
@@ -632,7 +761,7 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
     return key
         .replaceAll('_', ' ')
         .split(' ')
-        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .map((word) => word.isNotEmpty ? word[0].toUpperCase() + word.substring(1) : '')
         .join(' ');
   }
 

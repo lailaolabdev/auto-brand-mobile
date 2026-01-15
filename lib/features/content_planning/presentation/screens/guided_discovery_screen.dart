@@ -5,10 +5,13 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 import '../../data/models/plan_discovery_model.dart';
+import '../../data/models/brand_setup_model.dart';
 import '../../data/repositories/plan_discovery_repository.dart';
+import '../../data/repositories/brand_setup_repository.dart';
 
 /// AI-Guided Content Plan Discovery Screen
 /// A step-by-step wizard that asks simple questions to generate a personalized strategy
+/// Includes smart prompts that check asset requirements based on user selections
 class GuidedDiscoveryScreen extends StatefulWidget {
   const GuidedDiscoveryScreen({super.key});
 
@@ -18,12 +21,14 @@ class GuidedDiscoveryScreen extends StatefulWidget {
 
 class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     with TickerProviderStateMixin {
-  final PlanDiscoveryRepository _repository = PlanDiscoveryRepository();
+  final PlanDiscoveryRepository _discoveryRepository = PlanDiscoveryRepository();
+  final BrandSetupRepository _brandSetupRepository = BrandSetupRepository();
   final PageController _pageController = PageController();
   final TextEditingController _introController = TextEditingController();
 
   // Data
   PlanDiscoveryOptions? _options;
+  BrandSetupStatus? _brandStatus;
   bool _isLoading = true;
   String? _error;
 
@@ -32,6 +37,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   String? _selectedGoalId;
   String? _selectedComfortId;
   String? _selectedStyleId;
+  List<String> _selectedProductIds = [];
 
   // Current step (0-4)
   int _currentStep = 0;
@@ -48,7 +54,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
       duration: const Duration(milliseconds: 300),
     );
     _fadeController.forward();
-    _loadOptions();
+    _loadData();
   }
 
   @override
@@ -59,12 +65,18 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     super.dispose();
   }
 
-  Future<void> _loadOptions() async {
+  Future<void> _loadData() async {
     try {
-      final options = await _repository.getDiscoveryOptions();
+      // Load both discovery options and brand status in parallel
+      final results = await Future.wait([
+        _discoveryRepository.getDiscoveryOptions(),
+        _brandSetupRepository.getSetupStatus(),
+      ]);
+
       if (mounted) {
         setState(() {
-          _options = options;
+          _options = results[0] as PlanDiscoveryOptions;
+          _brandStatus = results[1] as BrandSetupStatus;
           _isLoading = false;
         });
       }
@@ -78,10 +90,14 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     }
   }
 
-  void _nextStep() {
+  void _nextStep() async {
     if (_currentStep < _totalSteps - 1) {
       // Validate current step
       if (!_validateCurrentStep()) return;
+
+      // Check for smart prompts after certain steps
+      final shouldProceed = await _checkSmartPrompts();
+      if (!shouldProceed) return;
 
       setState(() => _currentStep++);
       _pageController.nextPage(
@@ -103,6 +119,147 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     } else {
       context.pop();
     }
+  }
+
+  /// Check for smart prompts based on user selections
+  Future<bool> _checkSmartPrompts() async {
+    // After persona selection (step 0)
+    if (_currentStep == 0 && _selectedPersonaId == 'product_sales') {
+      if (_brandStatus?.hasProducts != true) {
+        final result = await _showSmartPrompt(
+          emoji: '📦',
+          title: 'Add Products for Better Results',
+          message: 'You selected "Selling Products" but haven\'t added any products yet. '
+              'Adding products helps AI create more accurate and compelling content.',
+          primaryAction: 'Add Products',
+          secondaryAction: 'Continue Without',
+        );
+        if (result == 'primary') {
+          if (mounted) {
+            final added = await context.push('/products/new');
+            if (added == true) {
+              // Reload brand status
+              final newStatus = await _brandSetupRepository.getSetupStatus();
+              setState(() => _brandStatus = newStatus);
+            }
+          }
+          return false;
+        }
+      }
+    }
+
+    // After comfort level selection (step 3)
+    if (_currentStep == 3) {
+      if (_selectedComfortId == 'love_camera' && _brandStatus?.hasHostImages != true) {
+        final result = await _showSmartPrompt(
+          emoji: '📸',
+          title: 'Add Your Photos',
+          message: 'You\'re comfortable on camera! Adding your photos helps AI create '
+              'personalized content featuring you.',
+          primaryAction: 'Add Photos',
+          secondaryAction: 'Continue Without',
+        );
+        if (result == 'primary') {
+          if (mounted) {
+            final added = await context.push('/host-images');
+            if (added == true) {
+              final newStatus = await _brandSetupRepository.getSetupStatus();
+              setState(() => _brandStatus = newStatus);
+            }
+          }
+          return false;
+        }
+      } else if (_selectedComfortId == 'sometimes' && _brandStatus?.hasHostImages != true) {
+        final result = await _showSmartPrompt(
+          emoji: '🤳',
+          title: 'Optional: Add Your Photos',
+          message: 'Adding some photos of yourself can help AI create a mix of personal '
+              'and product-focused content. This is optional.',
+          primaryAction: 'Add Photos',
+          secondaryAction: 'Skip for Now',
+        );
+        if (result == 'primary') {
+          if (mounted) {
+            final added = await context.push('/host-images');
+            if (added == true) {
+              final newStatus = await _brandSetupRepository.getSetupStatus();
+              setState(() => _brandStatus = newStatus);
+            }
+          }
+          return false;
+        }
+      }
+      // If "behind_scenes" - no prompt needed, they don't want to appear
+    }
+
+    return true;
+  }
+
+  Future<String?> _showSmartPrompt({
+    required String emoji,
+    required String title,
+    required String message,
+    required String primaryAction,
+    required String secondaryAction,
+  }) async {
+    return await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(emoji, style: const TextStyle(fontSize: 48)),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: AppTextStyles.h3.copyWith(fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context, 'primary'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text(primaryAction),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => Navigator.pop(context, 'secondary'),
+                child: Text(secondaryAction),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   bool _validateCurrentStep() {
@@ -145,18 +302,38 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   Future<void> _generateStrategy() async {
     if (!_validateCurrentStep()) return;
 
-    final input = PlanDiscoveryInput(
+    // Convert products to ProductInfo for AI context
+    final productInfoList = (_brandStatus?.products ?? []).map((p) => ProductInfo(
+      id: p.id,
+      name: p.name,
+      imageUrl: p.imageUrl,
+      price: p.price,
+      category: p.category,
+    )).toList();
+
+    // Build full discovery input with all context
+    final input = PlanDiscoveryInputFull(
       personaId: _selectedPersonaId!,
       userIntro: _introController.text.trim(),
       successGoalId: _selectedGoalId!,
       comfortLevelId: _selectedComfortId!,
       visualStyleId: _selectedStyleId!,
+      // Include asset context
+      hasProducts: _brandStatus?.hasProducts ?? false,
+      productCount: _brandStatus?.productCount ?? 0,
+      selectedProductIds: _selectedProductIds,
+      hasHostImages: _brandStatus?.hasHostImages ?? false,
+      hostImageCount: _brandStatus?.hostImageCount ?? 0,
+      hasLogo: _brandStatus?.hasLogo ?? false,
+      // Product details for AI context
+      products: productInfoList,
     );
 
-    // Navigate to strategy screen with input
+    // Navigate to strategy screen with full input
     context.push('/content-planning/strategy', extra: {
       'input': input,
       'options': _options,
+      'brandStatus': _brandStatus,
     });
   }
 
@@ -205,7 +382,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
                 _isLoading = true;
                 _error = null;
               });
-              _loadOptions();
+              _loadData();
             },
             child: const Text('Try Again'),
           ),
@@ -219,6 +396,9 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
       children: [
         // Header with progress
         _buildHeader(),
+
+        // Asset status banner (if relevant)
+        _buildAssetStatusBanner(),
 
         // Page content
         Expanded(
@@ -290,6 +470,59 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     );
   }
 
+  /// Shows asset status relevant to current step
+  Widget _buildAssetStatusBanner() {
+    if (_brandStatus == null) return const SizedBox.shrink();
+
+    // Show products status for product sellers
+    if (_currentStep == 0 && _selectedPersonaId == 'product_sales' && _brandStatus!.hasProducts) {
+      return _buildStatusBanner(
+        icon: Icons.check_circle,
+        color: AppColors.success,
+        message: '${_brandStatus!.productCount} products ready for content',
+      );
+    }
+
+    // Show host images status on comfort step
+    if (_currentStep == 3 && _brandStatus!.hasHostImages) {
+      return _buildStatusBanner(
+        icon: Icons.check_circle,
+        color: AppColors.success,
+        message: '${_brandStatus!.hostImageCount} photos ready for AI',
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+
+  Widget _buildStatusBanner({
+    required IconData icon,
+    required Color color,
+    required String message,
+  }) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyles.body.copyWith(color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _getStepTitle() {
     switch (_currentStep) {
       case 0:
@@ -334,6 +567,12 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
 
   Widget _buildPersonaCard(PlanPersona persona) {
     final isSelected = _selectedPersonaId == persona.id;
+    
+    // Check if this persona needs assets
+    String? assetHint;
+    if (persona.id == 'product_sales' && _brandStatus?.hasProducts != true) {
+      assetHint = 'You\'ll need products to get the best results';
+    }
 
     return GestureDetector(
       onTap: () => setState(() => _selectedPersonaId = persona.id),
@@ -349,51 +588,78 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
             width: isSelected ? 2 : 1,
           ),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.primary.withValues(alpha: 0.1)
-                    : Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Center(
-                child: Text(persona.emoji, style: const TextStyle(fontSize: 28)),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    persona.title,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                    ),
+            Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppColors.primary.withValues(alpha: 0.1)
+                        : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    persona.subtitle,
-                    style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                  child: Center(
+                    child: Text(persona.emoji, style: const TextStyle(fontSize: 28)),
                   ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.check, color: Colors.white, size: 16),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        persona.title,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        persona.subtitle,
+                        style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSelected)
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.check, color: Colors.white, size: 16),
+                  ),
+              ],
+            ),
+            if (assetHint != null && isSelected) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lightbulb_outline, color: Colors.amber.shade700, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        assetHint,
+                        style: AppTextStyles.small.copyWith(color: Colors.amber.shade800),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ],
           ],
         ),
       ),
@@ -446,24 +712,83 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
 
           const SizedBox(height: 16),
 
-          // Helper text
+          // Helper text with tips
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.blue.shade50,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.lightbulb_outline, color: Colors.blue.shade700, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'The more specific you are, the better your content strategy will be!',
-                    style: AppTextStyles.small.copyWith(color: Colors.blue.shade700),
-                  ),
+                Row(
+                  children: [
+                    Icon(Icons.lightbulb_outline, color: Colors.blue.shade700, size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Tips for better AI results:',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: Colors.blue.shade700,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                _buildTip('Mention your industry or niche'),
+                _buildTip('Include your target audience'),
+                _buildTip('Add any unique selling points'),
               ],
+            ),
+          ),
+
+          // Show available products if product seller
+          if (_selectedPersonaId == 'product_sales' && _brandStatus?.hasProducts == true) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Your Products',
+              style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.inventory_2, color: AppColors.success, size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '${_brandStatus!.productCount} products will be used by AI',
+                      style: AppTextStyles.body.copyWith(color: AppColors.success),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTip(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 32, bottom: 4),
+      child: Row(
+        children: [
+          Icon(Icons.check, color: Colors.blue.shade600, size: 14),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: AppTextStyles.small.copyWith(color: Colors.blue.shade700),
             ),
           ),
         ],
@@ -578,6 +903,13 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
 
   Widget _buildComfortCard(PlanComfortLevel level) {
     final isSelected = _selectedComfortId == level.id;
+    
+    // Check if this comfort level benefits from host images
+    String? assetHint;
+    if ((level.id == 'love_camera' || level.id == 'sometimes') && 
+        _brandStatus?.hasHostImages == true) {
+      assetHint = '✓ Your ${_brandStatus!.hostImageCount} photos will be used';
+    }
 
     return GestureDetector(
       onTap: () => setState(() => _selectedComfortId = level.id),
@@ -593,39 +925,65 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
             width: isSelected ? 2 : 1,
           ),
         ),
-        child: Row(
+        child: Column(
           children: [
-            Text(level.emoji, style: const TextStyle(fontSize: 40)),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    level.title,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                    ),
+            Row(
+              children: [
+                Text(level.emoji, style: const TextStyle(fontSize: 40)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        level.title,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        level.subtitle,
+                        style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    level.subtitle,
-                    style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.check, color: Colors.white, size: 16),
+                if (isSelected)
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.check, color: Colors.white, size: 16),
+                  ),
+              ],
+            ),
+            if (assetHint != null && isSelected) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.image, color: AppColors.success, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        assetHint,
+                        style: AppTextStyles.small.copyWith(color: AppColors.success),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ],
           ],
         ),
       ),

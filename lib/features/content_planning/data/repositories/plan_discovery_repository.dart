@@ -15,8 +15,21 @@ class PlanDiscoveryRepository {
     }
   }
 
-  /// Generate AI strategy based on user inputs
+  /// Generate AI strategy based on user inputs (basic)
   Future<StrategyGenerationResult> generateStrategy(PlanDiscoveryInput input) async {
+    try {
+      final response = await _dio.post(
+        '/content-plans/discovery/generate-strategy',
+        data: input.toJson(),
+      );
+      return StrategyGenerationResult.fromJson(response.data);
+    } catch (e) {
+      throw Exception('Failed to generate strategy: $e');
+    }
+  }
+
+  /// Generate AI strategy with FULL context (products, host images, etc.)
+  Future<StrategyGenerationResult> generateStrategyFull(PlanDiscoveryInputFull input) async {
     try {
       final response = await _dio.post(
         '/content-plans/discovery/generate-strategy',
