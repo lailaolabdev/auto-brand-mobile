@@ -95,7 +95,7 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
       await Future.delayed(const Duration(seconds: 2));
 
       if (mounted) {
-        // Navigate to generating screen
+        // Navigate to generating screen with all required data
         context.go('/content-planning/generating', extra: {
           'selectedProductIds': widget.selectedProductIds,
           'goals': widget.goals,
@@ -103,6 +103,9 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
           'duration': widget.duration,
           'frequency': widget.frequency,
           'postingTimes': widget.postingTimes,
+          'totalPosts': widget.totalPosts,
+          'totalPrice': widget.totalPrice,
+          'isFree': widget.isFree,
           'description': widget.description,
         });
       }

@@ -10,12 +10,26 @@ class TimingScreen extends StatefulWidget {
   final List<String> selectedProductIds;
   final List<String> goals;
   final List<String> themes;
+  final String? description;
+  final Map<String, dynamic>? discoveryInput;
+  final Map<String, dynamic>? aiStrategy;
+  final bool hasProducts;
+  final int productCount;
+  final bool hasHostImages;
+  final int hostImageCount;
 
   const TimingScreen({
     super.key,
     this.selectedProductIds = const [],
     required this.goals,
     required this.themes,
+    this.description,
+    this.discoveryInput,
+    this.aiStrategy,
+    this.hasProducts = false,
+    this.productCount = 0,
+    this.hasHostImages = false,
+    this.hostImageCount = 0,
   });
 
   @override
@@ -472,22 +486,62 @@ class _TimingScreenState extends State<TimingScreen> {
               child: ElevatedButton(
                 onPressed: () {
                   final package = _createPackage();
+                  
+                  // Extract themes from AI strategy content_mix if available
+                  List<String> contentThemes = List<String>.from(widget.themes);
+                  if (contentThemes.isEmpty && widget.aiStrategy != null) {
+                    final contentMix = widget.aiStrategy!['content_mix'] as Map<String, dynamic>?;
+                    if (contentMix != null && contentMix.isNotEmpty) {
+                      contentThemes = contentMix.keys.toList();
+                    }
+                  }
+                  // Fallback themes if still empty
+                  if (contentThemes.isEmpty) {
+                    contentThemes = ['product_showcase', 'tips_tutorials', 'behind_scenes'];
+                  }
 
-                  context.push(
-                    '/content-planning/review',
-                    extra: {
-                      'selectedProductIds': widget.selectedProductIds,
-                      'goals': widget.goals,
-                      'themes': widget.themes,
-                      'audience': 'General audience',
-                      'times': frequency?.postingTimes ?? [],
-                      'package': package,
-                      'price': pricing?.price ?? 0.0,
-                      'isFreeTriel': isFree,
-                      'currency': _pricingData?.currency ?? 'LAK',
-                      'currencySymbol': _pricingData?.currencySymbol ?? '₭',
-                    },
-                  );
+                  // Navigate to premium payment or review based on whether it's from discovery flow
+                  if (widget.discoveryInput != null) {
+                    // From discovery flow - go to premium payment
+                    context.push(
+                      '/content-planning/premium-payment',
+                      extra: {
+                        'selectedProductIds': widget.selectedProductIds,
+                        'goals': widget.goals,
+                        'themes': contentThemes,
+                        'duration': _selectedDurationId,
+                        'frequency': _selectedFrequencyId,
+                        'description': widget.description ?? '',
+                        'postingTimes': frequency?.postingTimes ?? ['19:00'],
+                        'totalPosts': pricing?.totalPosts ?? 1,
+                        'totalPrice': pricing?.price ?? 0.0,
+                        'isFree': isFree,
+                        'discoveryInput': widget.discoveryInput,
+                        'aiStrategy': widget.aiStrategy,
+                        'hasProducts': widget.hasProducts,
+                        'productCount': widget.productCount,
+                        'hasHostImages': widget.hasHostImages,
+                        'hostImageCount': widget.hostImageCount,
+                      },
+                    );
+                  } else {
+                    // Legacy flow - go to review
+                    context.push(
+                      '/content-planning/review',
+                      extra: {
+                        'selectedProductIds': widget.selectedProductIds,
+                        'goals': widget.goals,
+                        'themes': contentThemes,
+                        'audience': 'General audience',
+                        'times': frequency?.postingTimes ?? ['19:00'],
+                        'package': package,
+                        'price': pricing?.price ?? 0.0,
+                        'isFreeTriel': isFree,
+                        'currency': _pricingData?.currency ?? 'LAK',
+                        'currencySymbol': _pricingData?.currencySymbol ?? '₭',
+                      },
+                    );
+                  }
                 },
                 child: const Text('Review Plan →'),
               ),

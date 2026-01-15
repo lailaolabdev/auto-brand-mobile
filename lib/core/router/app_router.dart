@@ -194,6 +194,34 @@ class AppRouter {
           );
         },
       ),
+      // NEW: Posting schedule screen (from AI discovery flow)
+      GoRoute(
+        path: '/content-planning/posting-schedule',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final selectedProductIds = (extra?['selectedProductIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final goals = (extra?['goals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          final themes = (extra?['themes'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ?? [];
+          return TimingScreen(
+            selectedProductIds: selectedProductIds,
+            goals: goals,
+            themes: themes,
+            description: extra?['description'] as String?,
+            discoveryInput: extra?['discoveryInput'] as Map<String, dynamic>?,
+            aiStrategy: extra?['aiStrategy'] as Map<String, dynamic>?,
+            hasProducts: extra?['hasProducts'] as bool? ?? false,
+            productCount: extra?['productCount'] as int? ?? 0,
+            hasHostImages: extra?['hasHostImages'] as bool? ?? false,
+            hostImageCount: extra?['hostImageCount'] as int? ?? 0,
+          );
+        },
+      ),
       // Legacy audience/timing screen (kept for backwards compatibility)
       GoRoute(
         path: '/content-planning/audience',
@@ -344,12 +372,68 @@ class AppRouter {
           final themes = (extra?['themes'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ?? [];
-          final audience = extra?['audience'] as String? ?? '';
-          final times = (extra?['times'] as List<dynamic>?)
+          final audience = extra?['audience'] as String? ?? extra?['description'] as String? ?? '';
+          
+          // Support both 'times' (legacy) and 'postingTimes' (new discovery flow)
+          var times = (extra?['times'] as List<dynamic>?)
               ?.map((e) => e.toString())
-              .toList() ?? [];
-          final package =
-              extra?['package'] as ContentPackage? ?? contentPackages[0];
+              .toList();
+          if (times == null || times.isEmpty) {
+            times = (extra?['postingTimes'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .toList() ?? ['19:00']; // Default to 7 PM
+          }
+          
+          // Support both 'package' object (legacy) and 'duration'+'totalPosts' (new discovery flow)
+          ContentPackage package;
+          if (extra?['package'] != null && extra?['package'] is ContentPackage) {
+            package = extra!['package'] as ContentPackage;
+          } else {
+            // Build package from new discovery flow params
+            final duration = extra?['duration'] as String? ?? '7_days';
+            final totalPosts = extra?['totalPosts'] as int? ?? 7;
+            final frequency = extra?['frequency'] as String? ?? 'light';
+            final isFree = extra?['isFree'] as bool? ?? false;
+            
+            // Calculate duration days from duration ID
+            int durationDays;
+            String durationName;
+            switch (duration) {
+              case '1_day':
+                durationDays = 1;
+                durationName = '1 Day';
+                break;
+              case '3_days':
+                durationDays = 3;
+                durationName = '3 Days';
+                break;
+              case '7_days':
+                durationDays = 7;
+                durationName = '1 Week';
+                break;
+              case '30_days':
+              case '1_month':
+                durationDays = 30;
+                durationName = '1 Month';
+                break;
+              default:
+                durationDays = 7;
+                durationName = '1 Week';
+            }
+            
+            package = ContentPackage(
+              id: duration,
+              name: '$durationName $frequency',
+              icon: frequency == 'light' ? '🌱' : frequency == 'medium' ? '⚡' : '🔥',
+              durationDays: durationDays,
+              postsCount: totalPosts,
+              description: '$totalPosts posts over $durationName',
+              price: isFree ? 'FREE' : 'Paid',
+              isFree: isFree,
+              features: ['$totalPosts AI-generated posts', 'Automated scheduling'],
+            );
+          }
+          
           return GeneratingScreen(
             selectedProductIds: selectedProductIds,
             goals: goals,

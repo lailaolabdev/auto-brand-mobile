@@ -5,12 +5,9 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../data/models/plan_discovery_model.dart';
 import '../../data/models/brand_setup_model.dart';
 import '../../data/repositories/plan_discovery_repository.dart';
-import '../../data/repositories/pricing_repository.dart';
-import '../../data/models/pricing_model.dart';
 
 /// AI-Generated Strategy Screen
-/// Shows the personalized content strategy and allows user to proceed to payment
-/// Displays all assets being used for AI generation
+/// Shows the personalized content strategy and proceeds to posting schedule
 class AIStrategyScreen extends StatefulWidget {
   final PlanDiscoveryInput input;
   final PlanDiscoveryOptions? options;
@@ -30,16 +27,10 @@ class AIStrategyScreen extends StatefulWidget {
 class _AIStrategyScreenState extends State<AIStrategyScreen>
     with SingleTickerProviderStateMixin {
   final PlanDiscoveryRepository _discoveryRepository = PlanDiscoveryRepository();
-  final PricingRepository _pricingRepository = PricingRepository();
 
   StrategyGenerationResult? _result;
-  ContentPlanPricingResponse? _pricing;
   bool _isLoading = true;
   String? _error;
-
-  // Selected duration for pricing
-  String _selectedDuration = '7_days';
-  String _selectedFrequency = 'light';
 
   late AnimationController _animationController;
 
@@ -70,28 +61,14 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
   Future<void> _loadStrategy() async {
     try {
       // Use full strategy generation if we have full input
-      final strategyFuture = _fullInput != null
-          ? _discoveryRepository.generateStrategyFull(_fullInput!)
-          : _discoveryRepository.generateStrategy(widget.input);
-
-      // Load both strategy and pricing in parallel
-      final results = await Future.wait([
-        strategyFuture,
-        _pricingRepository.getContentPlanPricing(currency: 'LAK'),
-      ]);
+      final strategy = _fullInput != null
+          ? await _discoveryRepository.generateStrategyFull(_fullInput!)
+          : await _discoveryRepository.generateStrategy(widget.input);
 
       if (mounted) {
         setState(() {
-          _result = results[0] as StrategyGenerationResult;
-          _pricing = results[1] as ContentPlanPricingResponse;
+          _result = strategy;
           _isLoading = false;
-
-          // Set recommended frequency based on goal
-          if (_result!.postingSchedule.id == 'moderate') {
-            _selectedFrequency = 'medium';
-          } else if (_result!.postingSchedule.id == 'active') {
-            _selectedFrequency = 'heavy';
-          }
         });
         _animationController.forward();
       }
@@ -105,24 +82,15 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
     }
   }
 
-  PricingEntry? get _currentPricing {
-    return _pricing?.getPrice(_selectedDuration, _selectedFrequency);
-  }
+  void _proceedToPostingSchedule() {
+    if (_result == null) return;
 
-  void _proceedToPayment() {
-    if (_result == null || _currentPricing == null) return;
-
-    context.push('/content-planning/premium-payment', extra: {
+    // Navigate to posting schedule (timing screen) with all context
+    context.push('/content-planning/posting-schedule', extra: {
       'selectedProductIds': _fullInput?.selectedProductIds ?? <String>[],
       'goals': [widget.input.successGoalId],
       'themes': _result!.persona.contentFocus,
-      'duration': _selectedDuration,
-      'frequency': _selectedFrequency,
       'description': widget.input.userIntro,
-      'postingTimes': _result!.strategy.postingTimes,
-      'totalPosts': _currentPricing!.totalPosts,
-      'totalPrice': _currentPricing!.price,
-      'isFree': _currentPricing!.isFree,
       'discoveryInput': widget.input.toJson(),
       'aiStrategy': {
         'content_focus': _result!.strategy.contentFocus,
@@ -151,6 +119,10 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
           : _error != null
               ? _buildError()
               : _buildContent(),
+      // Fixed bottom button
+      bottomNavigationBar: _isLoading || _error != null
+          ? null
+          : _buildBottomButton(),
     );
   }
 
@@ -264,11 +236,7 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
 
                 // Recommendations
                 _buildRecommendations(),
-                const SizedBox(height: 24),
-
-                // Duration selection
-                _buildDurationSelection(),
-                const SizedBox(height: 100), // Space for bottom button
+                const SizedBox(height: 40), // Space for bottom button
               ],
             ),
           ),
@@ -331,17 +299,9 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
           Row(
             children: [
               _buildStatItem(
-                Icons.schedule,
-                _result?.strategy.postingSchedule ?? '',
-                'Posting',
-              ),
-              const SizedBox(width: 16),
-              _buildStatItem(
-                Icons.access_time,
-                _result?.strategy.postingTimes.isNotEmpty == true
-                    ? _formatTime(_result!.strategy.postingTimes.first)
-                    : '7:00 PM',
-                'Best Time',
+                Icons.record_voice_over,
+                _result?.strategy.toneOfVoice ?? '',
+                'Tone',
               ),
               const SizedBox(width: 16),
               _buildStatItem(
@@ -366,7 +326,7 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
             value,
             style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
             textAlign: TextAlign.center,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
           Text(
@@ -420,12 +380,6 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
                       ? 'Used for workspace & team shots'
                       : 'Used for personalized content',
                 ),
-              const SizedBox(height: 12),
-              _buildAssetRow(
-                icon: Icons.brush,
-                title: _result?.visualStyle.title ?? 'Visual Style',
-                subtitle: _result?.visualStyle.imagePromptHints ?? '',
-              ),
             ],
           ),
         ),
@@ -602,158 +556,48 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
     );
   }
 
-  Widget _buildDurationSelection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '📅 Choose Your Plan Duration',
-          style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: (_pricing?.durations ?? []).map((duration) {
-            final pricing = _pricing?.getPrice(duration.id, _selectedFrequency);
-            final isSelected = _selectedDuration == duration.id;
-            final isFree = pricing?.isFree ?? false;
-
-            return GestureDetector(
-              onTap: () => setState(() => _selectedDuration = duration.id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.primary.withValues(alpha: 0.1)
-                      : Colors.grey.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected
-                        ? AppColors.primary
-                        : isFree
-                            ? AppColors.success
-                            : Colors.grey.shade200,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    if (isFree)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        margin: const EdgeInsets.only(bottom: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.success,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'FREE',
-                          style: AppTextStyles.small.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 9,
-                          ),
-                        ),
-                      ),
-                    Text(
-                      duration.label,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      '${pricing?.totalPosts ?? duration.days} posts',
-                      style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-
-        const SizedBox(height: 24),
-
-        // Price summary
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: (_currentPricing?.isFree ?? false)
-                ? AppColors.success.withValues(alpha: 0.1)
-                : AppColors.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(16),
+  /// Fixed bottom button
+  Widget _buildBottomButton() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, -4),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${_currentPricing?.totalPosts ?? 0} AI-Generated Posts',
-                    style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  Text(
-                    'Ready in minutes',
-                    style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-              Text(
-                _currentPricing?.isFree == true ? 'FREE' : _currentPricing?.priceFormatted ?? '',
-                style: AppTextStyles.h2.copyWith(
-                  color: (_currentPricing?.isFree ?? false)
-                      ? AppColors.success
-                      : AppColors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        // CTA Button
-        SizedBox(
+        ],
+      ),
+      child: SafeArea(
+        child: SizedBox(
           width: double.infinity,
           child: ElevatedButton(
-            onPressed: _proceedToPayment,
+            onPressed: _proceedToPostingSchedule,
             style: ElevatedButton.styleFrom(
-              backgroundColor: (_currentPricing?.isFree ?? false)
-                  ? AppColors.success
-                  : AppColors.primary,
+              backgroundColor: AppColors.primary,
               padding: const EdgeInsets.symmetric(vertical: 16),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: Row(
+            child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  (_currentPricing?.isFree ?? false)
-                      ? Icons.rocket_launch
-                      : Icons.auto_awesome,
-                  color: Colors.white,
-                ),
-                const SizedBox(width: 8),
                 Text(
-                  (_currentPricing?.isFree ?? false)
-                      ? 'Start Free Trial'
-                      : 'Create My Content Plan',
-                  style: const TextStyle(
+                  'Choose Posting Schedule',
+                  style: TextStyle(
                     color: Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                SizedBox(width: 8),
+                Icon(Icons.arrow_forward, color: Colors.white, size: 20),
               ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -763,12 +607,5 @@ class _AIStrategyScreenState extends State<AIStrategyScreen>
         .split(' ')
         .map((word) => word.isNotEmpty ? word[0].toUpperCase() + word.substring(1) : '')
         .join(' ');
-  }
-
-  String _formatTime(String time) {
-    final hour = int.parse(time.split(':')[0]);
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final displayHour = hour > 12 ? hour - 12 : (hour == 0 ? 12 : hour);
-    return '$displayHour:00 $period';
   }
 }
