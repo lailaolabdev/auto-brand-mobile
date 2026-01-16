@@ -345,6 +345,14 @@ class AppRouter {
               ?.map((e) => e.toString())
               .toList() ?? ['19:00'];
           final description = extra?['description'] as String?;
+          
+          // Discovery Flow Context (for persona-aware AI prompts)
+          final personaId = extra?['personaId'] as String?;
+          final userIntro = extra?['userIntro'] as String?;
+          final successGoalId = extra?['successGoalId'] as String?;
+          final comfortLevelId = extra?['comfortLevelId'] as String?;
+          final visualStyleId = extra?['visualStyleId'] as String?;
+          
           return PremiumPaymentScreen(
             selectedProductIds: selectedProductIds,
             goals: goals,
@@ -356,6 +364,12 @@ class AppRouter {
             isFree: isFree,
             postingTimes: postingTimes,
             description: description,
+            // Discovery Flow Context
+            personaId: personaId,
+            userIntro: userIntro,
+            successGoalId: successGoalId,
+            comfortLevelId: comfortLevelId,
+            visualStyleId: visualStyleId,
           );
         },
       ),
@@ -434,6 +448,13 @@ class AppRouter {
             );
           }
           
+          // Discovery Flow Context (for persona-aware AI prompts)
+          final personaId = extra?['personaId'] as String?;
+          final userIntro = extra?['userIntro'] as String?;
+          final successGoalId = extra?['successGoalId'] as String?;
+          final comfortLevelId = extra?['comfortLevelId'] as String?;
+          final visualStyleId = extra?['visualStyleId'] as String?;
+          
           return GeneratingScreen(
             selectedProductIds: selectedProductIds,
             goals: goals,
@@ -441,6 +462,12 @@ class AppRouter {
             audience: audience,
             times: times,
             package: package,
+            // Discovery Flow Context
+            personaId: personaId,
+            userIntro: userIntro,
+            successGoalId: successGoalId,
+            comfortLevelId: comfortLevelId,
+            visualStyleId: visualStyleId,
           );
         },
       ),

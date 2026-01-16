@@ -18,6 +18,13 @@ class GeneratingScreen extends StatefulWidget {
   final String audience;
   final List<String> times;
   final ContentPackage package;
+  
+  // Discovery Flow Context (for persona-aware AI prompts)
+  final String? personaId;        // personal_brand, product_sales, content_creator, local_business
+  final String? userIntro;        // User's self-description
+  final String? successGoalId;    // brand_awareness, drive_sales, build_authority, business_growth
+  final String? comfortLevelId;   // love_camera, sometimes, behind_scenes
+  final String? visualStyleId;    // clean_professional, bold_colorful, etc.
 
   const GeneratingScreen({
     super.key,
@@ -27,6 +34,12 @@ class GeneratingScreen extends StatefulWidget {
     required this.audience,
     required this.times,
     required this.package,
+    // Discovery Flow Context
+    this.personaId,
+    this.userIntro,
+    this.successGoalId,
+    this.comfortLevelId,
+    this.visualStyleId,
   });
 
   @override
@@ -177,7 +190,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
         throw Exception('Brand ID not found');
       }
 
-      // Prepare request
+      // Prepare request (now includes persona context for persona-aware AI prompts)
       final contentPlan = ContentPlan(
         selectedProductIds: widget.selectedProductIds,
         goals: widget.goals,
@@ -186,7 +199,15 @@ class _GeneratingScreenState extends State<GeneratingScreen>
         postingTimes: widget.times,
         duration: widget.package.id,
         postsCount: widget.package.postsCount,
+        // Discovery Flow Context
+        personaId: widget.personaId,
+        userIntro: widget.userIntro,
+        successGoalId: widget.successGoalId,
+        comfortLevelId: widget.comfortLevelId,
+        visualStyleId: widget.visualStyleId,
       );
+      
+      print('🎭 [GENERATING] Persona: ${widget.personaId}, Goal: ${widget.successGoalId}');
 
       await _updateProgress(0.1, 'Submitting to AI...');
 

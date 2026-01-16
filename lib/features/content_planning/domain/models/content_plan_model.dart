@@ -10,6 +10,13 @@ class ContentPlan {
   final DateTime? startDate;
   final DateTime? endDate;
   final String? status;
+  
+  // Discovery Flow Context (for persona-aware AI prompts)
+  final String? personaId;        // personal_brand, product_sales, content_creator, local_business
+  final String? userIntro;        // User's self-description
+  final String? successGoalId;    // brand_awareness, drive_sales, build_authority, business_growth
+  final String? comfortLevelId;   // love_camera, sometimes, behind_scenes
+  final String? visualStyleId;    // clean_professional, bold_colorful, etc.
 
   ContentPlan({
     this.planId,
@@ -23,6 +30,12 @@ class ContentPlan {
     this.startDate,
     this.endDate,
     this.status,
+    // Discovery Flow Context
+    this.personaId,
+    this.userIntro,
+    this.successGoalId,
+    this.comfortLevelId,
+    this.visualStyleId,
   });
 
   factory ContentPlan.fromJson(Map<String, dynamic> json) {
@@ -57,6 +70,12 @@ class ContentPlan {
       if (startDate != null) 'start_date': startDate!.toIso8601String(),
       if (endDate != null) 'end_date': endDate!.toIso8601String(),
       if (status != null) 'status': status,
+      // Discovery Flow Context (for persona-aware AI prompts)
+      if (personaId != null) 'persona_id': personaId,
+      if (userIntro != null) 'user_intro': userIntro,
+      if (successGoalId != null) 'success_goal_id': successGoalId,
+      if (comfortLevelId != null) 'comfort_level_id': comfortLevelId,
+      if (visualStyleId != null) 'visual_style_id': visualStyleId,
     };
   }
 }

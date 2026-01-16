@@ -503,6 +503,8 @@ class _TimingScreenState extends State<TimingScreen> {
                   // Navigate to premium payment or review based on whether it's from discovery flow
                   if (widget.discoveryInput != null) {
                     // From discovery flow - go to premium payment
+                    // Extract persona context from discoveryInput for persona-aware AI prompts
+                    final input = widget.discoveryInput!;
                     context.push(
                       '/content-planning/premium-payment',
                       extra: {
@@ -511,7 +513,7 @@ class _TimingScreenState extends State<TimingScreen> {
                         'themes': contentThemes,
                         'duration': _selectedDurationId,
                         'frequency': _selectedFrequencyId,
-                        'description': widget.description ?? '',
+                        'description': widget.description ?? input['user_intro'] ?? '',
                         'postingTimes': frequency?.postingTimes ?? ['19:00'],
                         'totalPosts': pricing?.totalPosts ?? 1,
                         'totalPrice': pricing?.price ?? 0.0,
@@ -522,6 +524,12 @@ class _TimingScreenState extends State<TimingScreen> {
                         'productCount': widget.productCount,
                         'hasHostImages': widget.hasHostImages,
                         'hostImageCount': widget.hostImageCount,
+                        // Discovery Flow Context (for persona-aware AI prompts)
+                        'personaId': input['persona_id'],
+                        'userIntro': input['user_intro'],
+                        'successGoalId': input['success_goal_id'],
+                        'comfortLevelId': input['comfort_level_id'],
+                        'visualStyleId': input['visual_style_id'],
                       },
                     );
                   } else {

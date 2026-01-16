@@ -42,103 +42,17 @@ class _PlanningIntroScreenState extends State<PlanningIntroScreen> {
     setState(() => _isCheckingSetup = true);
 
     try {
-      // Always fetch fresh status to ensure we have the latest data
-      final status = await _repository.getSetupStatus();
+      // IMPORTANT: Don't show asset prompts here!
+      // The smart prompts are now shown INSIDE the guided discovery flow
+      // based on what the user selects (persona, comfort level, etc.)
+      // This ensures we only ask for relevant assets.
       
+      // Go directly to guided discovery - it handles smart prompts
       if (mounted) {
-        setState(() => _setupStatus = status);
+        context.push('/content-planning/discover');
       }
-
-      if (!mounted) return;
-
-      // Check 1: Products (recommended)
-      if (status.needsProducts) {
-        final result = await SetupPromptBottomSheet.show(
-          context,
-          SetupPromptType.products,
-        );
-
-        if (result == SetupPromptResult.addNow) {
-          // Navigate to add products
-          if (mounted) {
-            final added = await context.push('/products/new');
-            if (added == true && mounted) {
-              // Successfully added - re-run with fresh status to continue flow
-              return _startPlanning();
-            }
-          }
-          // User cancelled or failed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        } else if (result == SetupPromptResult.cancel || result == null) {
-          // User dismissed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        }
-        // If skip, continue with planning
-      }
-
-      // Check 2: Logo (optional but recommended)
-      if (status.needsLogo) {
-        final result = await SetupPromptBottomSheet.show(
-          context,
-          SetupPromptType.logo,
-        );
-
-        if (result == SetupPromptResult.addNow) {
-          // Navigate to upload logo
-          if (mounted) {
-            final added = await context.push('/brand/current/edit');
-            if (added == true && mounted) {
-              // Successfully added - re-run with fresh status to continue flow
-              return _startPlanning();
-            }
-          }
-          // User cancelled or failed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        } else if (result == SetupPromptResult.cancel || result == null) {
-          // User dismissed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        }
-        // If skip, continue
-      }
-
-      // Check 3: Host/Presenter images (optional - for more realistic AI content)
-      if (status.needsHostImages) {
-        final result = await SetupPromptBottomSheet.show(
-          context,
-          SetupPromptType.brandImages,
-        );
-
-        if (result == SetupPromptResult.addNow) {
-          // Navigate to upload host images
-          if (mounted) {
-            final added = await context.push('/host-images');
-            if (added == true && mounted) {
-              // Successfully added - re-run with fresh status to continue flow
-              return _startPlanning();
-            }
-          }
-          // User cancelled or failed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        } else if (result == SetupPromptResult.cancel || result == null) {
-          // User dismissed - stop
-          setState(() => _isCheckingSetup = false);
-          return;
-        }
-        // If skip, continue
-      }
-
-      // All checks passed or skipped - proceed to guided discovery
-      if (!mounted) return;
-
-      // Navigate to the new AI-guided discovery screen
-      context.push('/content-planning/discover');
     } catch (e) {
-      print('Error checking setup: $e');
+      print('Error starting planning: $e');
       // On error, proceed to discovery screen anyway
       if (mounted) {
         context.push('/content-planning/discover');

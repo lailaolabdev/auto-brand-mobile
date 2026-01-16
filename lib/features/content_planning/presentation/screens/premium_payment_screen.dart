@@ -18,6 +18,13 @@ class PremiumPaymentScreen extends StatefulWidget {
   final bool isFree;
   final List<String> postingTimes;
   final String? description;
+  
+  // Discovery Flow Context (for persona-aware AI prompts)
+  final String? personaId;        // personal_brand, product_sales, content_creator, local_business
+  final String? userIntro;        // User's self-description
+  final String? successGoalId;    // brand_awareness, drive_sales, build_authority, business_growth
+  final String? comfortLevelId;   // love_camera, sometimes, behind_scenes
+  final String? visualStyleId;    // clean_professional, bold_colorful, etc.
 
   const PremiumPaymentScreen({
     super.key,
@@ -31,6 +38,12 @@ class PremiumPaymentScreen extends StatefulWidget {
     required this.isFree,
     required this.postingTimes,
     this.description,
+    // Discovery Flow Context
+    this.personaId,
+    this.userIntro,
+    this.successGoalId,
+    this.comfortLevelId,
+    this.visualStyleId,
   });
 
   @override
@@ -95,7 +108,7 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
       await Future.delayed(const Duration(seconds: 2));
 
       if (mounted) {
-        // Navigate to generating screen with all required data
+        // Navigate to generating screen with all required data (now includes persona context)
         context.go('/content-planning/generating', extra: {
           'selectedProductIds': widget.selectedProductIds,
           'goals': widget.goals,
@@ -107,6 +120,12 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
           'totalPrice': widget.totalPrice,
           'isFree': widget.isFree,
           'description': widget.description,
+          // Discovery Flow Context (for persona-aware AI prompts)
+          'personaId': widget.personaId,
+          'userIntro': widget.userIntro,
+          'successGoalId': widget.successGoalId,
+          'comfortLevelId': widget.comfortLevelId,
+          'visualStyleId': widget.visualStyleId,
         });
       }
     } catch (e) {

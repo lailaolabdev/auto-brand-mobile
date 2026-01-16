@@ -122,23 +122,26 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   }
 
   /// Check for smart prompts based on user selections
+  /// SMART LOGIC: Only show relevant prompts based on persona type
   Future<bool> _checkSmartPrompts() async {
     // After persona selection (step 0)
-    if (_currentStep == 0 && _selectedPersonaId == 'product_sales') {
-      if (_brandStatus?.hasProducts != true) {
+    if (_currentStep == 0) {
+      // PRODUCT SELLERS & LOCAL BUSINESS: Need products
+      if ((_selectedPersonaId == 'product_sales' || _selectedPersonaId == 'local_business') &&
+          _brandStatus?.hasProducts != true) {
         final result = await _showSmartPrompt(
           emoji: '📦',
           title: 'Add Products for Better Results',
-          message: 'You selected "Selling Products" but haven\'t added any products yet. '
-              'Adding products helps AI create more accurate and compelling content.',
-          primaryAction: 'Add Products',
+          message: _selectedPersonaId == 'product_sales'
+              ? 'You selected "Selling Products" - AI needs your product info to create accurate, compelling content with real prices and features.'
+              : 'You selected "Local Business" - Adding your products/services helps AI create content that drives sales.',
+          primaryAction: 'Add Products Now',
           secondaryAction: 'Continue Without',
         );
         if (result == 'primary') {
           if (mounted) {
             final added = await context.push('/products/new');
             if (added == true) {
-              // Reload brand status
               final newStatus = await _brandSetupRepository.getSetupStatus();
               setState(() => _brandStatus = newStatus);
             }
@@ -146,36 +149,19 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           return false;
         }
       }
-    }
-
-    // After comfort level selection (step 3)
-    if (_currentStep == 3) {
-      if (_selectedComfortId == 'love_camera' && _brandStatus?.hasHostImages != true) {
+      
+      // PERSONAL BRAND & CONTENT CREATORS: Need host images (strongly recommended)
+      if ((_selectedPersonaId == 'personal_brand' || _selectedPersonaId == 'content_creator') &&
+          _brandStatus?.hasHostImages != true) {
         final result = await _showSmartPrompt(
-          emoji: '📸',
-          title: 'Add Your Photos',
-          message: 'You\'re comfortable on camera! Adding your photos helps AI create '
-              'personalized content featuring you.',
-          primaryAction: 'Add Photos',
-          secondaryAction: 'Continue Without',
-        );
-        if (result == 'primary') {
-          if (mounted) {
-            final added = await context.push('/host-images');
-            if (added == true) {
-              final newStatus = await _brandSetupRepository.getSetupStatus();
-              setState(() => _brandStatus = newStatus);
-            }
-          }
-          return false;
-        }
-      } else if (_selectedComfortId == 'sometimes' && _brandStatus?.hasHostImages != true) {
-        final result = await _showSmartPrompt(
-          emoji: '🤳',
-          title: 'Optional: Add Your Photos',
-          message: 'Adding some photos of yourself can help AI create a mix of personal '
-              'and product-focused content. This is optional.',
-          primaryAction: 'Add Photos',
+          emoji: '👤',
+          title: _selectedPersonaId == 'personal_brand' 
+              ? 'Add Your Photos' 
+              : 'Add Creator Photos',
+          message: _selectedPersonaId == 'personal_brand'
+              ? 'Personal branding works best with YOUR face! Adding photos helps AI create authentic content featuring you as the brand.'
+              : 'Content creators need to be seen! Your photos help AI create engaging content that builds your audience connection.',
+          primaryAction: 'Add Photos Now',
           secondaryAction: 'Skip for Now',
         );
         if (result == 'primary') {
@@ -189,7 +175,41 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           return false;
         }
       }
-      // If "behind_scenes" - no prompt needed, they don't want to appear
+    }
+
+    // After comfort level selection (step 3)
+    if (_currentStep == 3) {
+      // For camera-comfortable users who selected personal brand or content creator but don't have photos
+      final needsPhotosForComfort = (_selectedComfortId == 'love_camera' || _selectedComfortId == 'sometimes') &&
+          _brandStatus?.hasHostImages != true;
+      
+      // Skip if they already were prompted at step 0 (personal brand / content creator)
+      final alreadyPromptedForPhotos = _selectedPersonaId == 'personal_brand' || 
+          _selectedPersonaId == 'content_creator';
+      
+      if (needsPhotosForComfort && !alreadyPromptedForPhotos) {
+        final result = await _showSmartPrompt(
+          emoji: _selectedComfortId == 'love_camera' ? '📸' : '🤳',
+          title: _selectedComfortId == 'love_camera' 
+              ? 'Add Your Photos' 
+              : 'Optional: Add Your Photos',
+          message: _selectedComfortId == 'love_camera'
+              ? 'You love being on camera! Adding your photos helps AI create personalized content featuring you.'
+              : 'Adding some photos can help AI create a nice mix of personal and business content.',
+          primaryAction: 'Add Photos',
+          secondaryAction: _selectedComfortId == 'love_camera' ? 'Continue Without' : 'Skip for Now',
+        );
+        if (result == 'primary') {
+          if (mounted) {
+            final added = await context.push('/host-images');
+            if (added == true) {
+              final newStatus = await _brandSetupRepository.getSetupStatus();
+              setState(() => _brandStatus = newStatus);
+            }
+          }
+          return false;
+        }
+      }
     }
 
     return true;
