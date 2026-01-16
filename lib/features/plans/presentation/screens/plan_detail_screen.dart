@@ -431,6 +431,11 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
     );
   }
 
+  /// Navigate to post detail screen
+  void _navigateToPostDetail(Post post) {
+    context.push('/post/${post.id}').then((_) => _loadPosts());
+  }
+
   Widget _buildSwipeablePostCard(Post post) {
     final isApproving = _approvingPostId == post.id;
 
@@ -453,102 +458,139 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Image section
+              // Image section - TAPPABLE to navigate to detail
               Expanded(
                 flex: 3,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
-                      CachedNetworkImage(
-                        imageUrl: post.imageUrl!,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Container(
+                child: GestureDetector(
+                  onTap: () => _navigateToPostDetail(post),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
+                        CachedNetworkImage(
+                          imageUrl: post.imageUrl!,
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) => Container(
+                            color: Colors.grey.shade100,
+                            child: const Center(child: CircularProgressIndicator()),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            color: Colors.grey.shade100,
+                            child: const Icon(Icons.image, size: 48),
+                          ),
+                        )
+                      else
+                        Container(
                           color: Colors.grey.shade100,
-                          child: const Center(child: CircularProgressIndicator()),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.image, size: 48, color: Colors.grey.shade400),
+                              const SizedBox(height: 8),
+                              Text(
+                                'No image',
+                                style: TextStyle(color: Colors.grey.shade500),
+                              ),
+                            ],
+                          ),
                         ),
-                        errorWidget: (context, url, error) => Container(
-                          color: Colors.grey.shade100,
-                          child: const Icon(Icons.image, size: 48),
-                        ),
-                      )
-                    else
-                      Container(
-                        color: Colors.grey.shade100,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.image, size: 48, color: Colors.grey.shade400),
-                            const SizedBox(height: 8),
-                            Text(
-                              'No image',
-                              style: TextStyle(color: Colors.grey.shade500),
-                            ),
-                          ],
-                        ),
-                      ),
 
-                    // Status badge
-                    Positioned(
-                      top: 12,
-                      right: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _getStatusColor(post.status),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          _getStatusLabel(post.status),
-                          style: AppTextStyles.small.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
+                      // Status badge
+                      Positioned(
+                        top: 12,
+                        right: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _getStatusColor(post.status),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _getStatusLabel(post.status),
+                            style: AppTextStyles.small.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
-                    ),
 
-                    // Schedule time
-                    Positioned(
-                      bottom: 12,
-                      left: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.schedule,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              DateFormat('EEE, MMM d • h:mm a')
-                                  .format(post.scheduledTime),
-                              style: AppTextStyles.small.copyWith(
+                      // Schedule time
+                      Positioned(
+                        bottom: 12,
+                        left: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.schedule,
+                                size: 14,
                                 color: Colors.white,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              Text(
+                                DateFormat('EEE, MMM d • h:mm a')
+                                    .format(post.scheduledTime),
+                                style: AppTextStyles.small.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      
+                      // Tap indicator overlay
+                      Positioned(
+                        bottom: 12,
+                        right: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.touch_app,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Tap for details',
+                                style: AppTextStyles.small.copyWith(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
 
-              // Caption section
+              // Caption section - TAPPABLE to navigate to detail
               Expanded(
                 flex: 2,
                 child: Padding(
@@ -556,16 +598,20 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Caption text - tappable
                       Expanded(
-                        child: Text(
-                          post.caption,
-                          style: AppTextStyles.body,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
+                        child: GestureDetector(
+                          onTap: () => _navigateToPostDetail(post),
+                          child: Text(
+                            post.caption,
+                            style: AppTextStyles.body,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
-                      // Action buttons
+                      // Action buttons - quick actions
                       Row(
                         children: [
                           if (post.status == 'draft') ...[
@@ -596,12 +642,14 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                             ),
                             const SizedBox(width: 12),
                           ],
+                          // View/Edit button - now navigates to post detail
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: () => context
-                                  .push('/post/${post.id}/chat')
-                                  .then((_) => _loadPosts()),
-                              icon: const Icon(Icons.chat_outlined, size: 18),
+                              onPressed: () => _navigateToPostDetail(post),
+                              icon: Icon(
+                                post.status == 'draft' ? Icons.edit_outlined : Icons.visibility_outlined,
+                                size: 18,
+                              ),
                               label: Text(
                                 post.status == 'draft' ? 'Edit' : 'View',
                               ),
@@ -629,130 +677,189 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
   Widget _buildFeedPostCard(Post post) {
     final isApproving = _approvingPostId == post.id;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    gradient: _getPlatformGradient(post.platformTarget),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    _getPlatformIcon(post.platformTarget),
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _capitalize(post.platformTarget),
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        DateFormat('EEE, MMM d • h:mm a')
-                            .format(post.scheduledTime),
-                        style: AppTextStyles.small.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(post.status).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    _getStatusLabel(post.status),
-                    style: AppTextStyles.small.copyWith(
-                      color: _getStatusColor(post.status),
-                      fontWeight: FontWeight.w600,
+    return GestureDetector(
+      onTap: () => _navigateToPostDetail(post),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header - tappable
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      gradient: _getPlatformGradient(post.platformTarget),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      _getPlatformIcon(post.platformTarget),
+                      color: Colors.white,
+                      size: 20,
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-
-          // Image
-          if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
-            AspectRatio(
-              aspectRatio: 1,
-              child: CachedNetworkImage(
-                imageUrl: post.imageUrl!,
-                fit: BoxFit.cover,
-                placeholder: (context, url) => Container(
-                  color: Colors.grey.shade100,
-                  child: const Center(child: CircularProgressIndicator()),
-                ),
-                errorWidget: (context, url, error) => Container(
-                  color: Colors.grey.shade100,
-                  child: const Icon(Icons.image, size: 48),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _capitalize(post.platformTarget),
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          DateFormat('EEE, MMM d • h:mm a')
+                              .format(post.scheduledTime),
+                          style: AppTextStyles.small.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _getStatusColor(post.status).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      _getStatusLabel(post.status),
+                      style: AppTextStyles.small.copyWith(
+                        color: _getStatusColor(post.status),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
 
-          // Caption and actions
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  post.caption,
-                  style: AppTextStyles.body,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    if (post.status == 'draft') ...[
+            // Image - tappable with overlay hint
+            if (post.imageUrl != null && post.imageUrl!.isNotEmpty)
+              Stack(
+                children: [
+                  AspectRatio(
+                    aspectRatio: 1,
+                    child: CachedNetworkImage(
+                      imageUrl: post.imageUrl!,
+                      fit: BoxFit.cover,
+                      placeholder: (context, url) => Container(
+                        color: Colors.grey.shade100,
+                        child: const Center(child: CircularProgressIndicator()),
+                      ),
+                      errorWidget: (context, url, error) => Container(
+                        color: Colors.grey.shade100,
+                        child: const Icon(Icons.image, size: 48),
+                      ),
+                    ),
+                  ),
+                  // Tap for details hint
+                  Positioned(
+                    bottom: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.touch_app,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Tap for details',
+                            style: AppTextStyles.small.copyWith(
+                              color: Colors.white,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+            // Caption and actions
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    post.caption,
+                    style: AppTextStyles.body,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 16),
+                  // Quick action buttons
+                  Row(
+                    children: [
+                      if (post.status == 'draft') ...[
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed:
+                                isApproving ? null : () => _approvePost(post),
+                            icon: isApproving
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.check, size: 18),
+                            label: const Text('Approve'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.success,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      // View/Edit button - navigates to post detail
                       Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed:
-                              isApproving ? null : () => _approvePost(post),
-                          icon: isApproving
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.check, size: 18),
-                          label: const Text('Approve'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.success,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _navigateToPostDetail(post),
+                          icon: Icon(
+                            post.status == 'draft' ? Icons.edit_outlined : Icons.visibility_outlined,
+                            size: 18,
+                          ),
+                          label: Text(post.status == 'draft' ? 'Edit' : 'View'),
+                          style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -760,29 +867,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
                     ],
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => context
-                            .push('/post/${post.id}/chat')
-                            .then((_) => _loadPosts()),
-                        icon: const Icon(Icons.chat_outlined, size: 18),
-                        label: Text(post.status == 'draft' ? 'Edit' : 'View'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
