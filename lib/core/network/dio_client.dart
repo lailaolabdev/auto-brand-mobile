@@ -234,25 +234,38 @@ class DioClient {
         } else if (error.type == DioExceptionType.connectionError) {
           errorMessage = 'No internet connection';
         } else if (error.response != null) {
-          switch (error.response?.statusCode) {
-            case 400:
-              errorMessage = error.response?.data['error'] ?? 'Bad request';
-              break;
-            case 401:
-              errorMessage = 'Unauthorized. Please login again.';
-              break;
-            case 403:
-              errorMessage = 'Access forbidden';
-              break;
-            case 404:
-              errorMessage = 'Resource not found';
-              break;
-            case 500:
-              errorMessage = 'Server error. Please try again later.';
-              break;
-            default:
-              errorMessage =
-                  error.response?.data['error'] ?? 'Something went wrong';
+          // Check if response is HTML (ngrok interstitial page or error page)
+          final responseData = error.response?.data;
+          final isHtmlResponse = responseData is String && 
+              (responseData.contains('<!DOCTYPE html') || 
+               responseData.contains('<html'));
+          
+          if (isHtmlResponse) {
+            // ngrok or proxy returned HTML - likely a connection/tunnel issue
+            print('⚠️ [DIO] Received HTML response instead of JSON - possible ngrok tunnel issue');
+            errorMessage = 'Server connection issue. Please wait and retry.';
+          } else {
+            // Normal JSON error response
+            switch (error.response?.statusCode) {
+              case 400:
+                errorMessage = _extractErrorMessage(responseData) ?? 'Bad request';
+                break;
+              case 401:
+                errorMessage = 'Unauthorized. Please login again.';
+                break;
+              case 403:
+                errorMessage = 'Access forbidden';
+                break;
+              case 404:
+                errorMessage = 'Resource not found';
+                break;
+              case 500:
+                errorMessage = 'Server error. Please try again later.';
+                break;
+              default:
+                errorMessage =
+                    _extractErrorMessage(responseData) ?? 'Something went wrong';
+            }
           }
         }
 
@@ -266,5 +279,17 @@ class DioClient {
         return handler.next(error);
       },
     );
+  }
+
+  /// Safely extract error message from response data
+  String? _extractErrorMessage(dynamic data) {
+    if (data == null) return null;
+    if (data is Map) {
+      return data['error']?.toString() ?? data['message']?.toString();
+    }
+    if (data is String && !data.contains('<html')) {
+      return data;
+    }
+    return null;
   }
 }

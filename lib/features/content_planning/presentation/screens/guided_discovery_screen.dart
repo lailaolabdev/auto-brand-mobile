@@ -123,6 +123,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
 
   /// Check for smart prompts based on user selections
   /// SMART LOGIC: Only show relevant prompts based on persona type
+  /// AUTO-NAVIGATE: After adding assets, automatically proceed to next step
   Future<bool> _checkSmartPrompts() async {
     // After persona selection (step 0)
     if (_currentStep == 0) {
@@ -142,11 +143,14 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           if (mounted) {
             final added = await context.push('/products/new');
             if (added == true) {
+              // Refresh brand status
               final newStatus = await _brandSetupRepository.getSetupStatus();
               setState(() => _brandStatus = newStatus);
+              // AUTO-NAVIGATE: Proceed to next step after successful upload
+              return true; // Continue to next step
             }
           }
-          return false;
+          return false; // Stay on current step if cancelled
         }
       }
       
@@ -168,11 +172,14 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           if (mounted) {
             final added = await context.push('/host-images');
             if (added == true) {
+              // Refresh brand status
               final newStatus = await _brandSetupRepository.getSetupStatus();
               setState(() => _brandStatus = newStatus);
+              // AUTO-NAVIGATE: Proceed to next step after successful upload
+              return true; // Continue to next step
             }
           }
-          return false;
+          return false; // Stay on current step if cancelled
         }
       }
     }
@@ -203,11 +210,14 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           if (mounted) {
             final added = await context.push('/host-images');
             if (added == true) {
+              // Refresh brand status
               final newStatus = await _brandSetupRepository.getSetupStatus();
               setState(() => _brandStatus = newStatus);
+              // AUTO-NAVIGATE: Proceed to next step after successful upload
+              return true; // Continue to next step
             }
           }
-          return false;
+          return false; // Stay on current step if cancelled
         }
       }
     }
@@ -691,6 +701,10 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     final selectedPersona = _options?.personas
         .where((p) => p.id == _selectedPersonaId)
         .firstOrNull;
+    
+    // Character count for feedback
+    final charCount = _introController.text.length;
+    final isGoodLength = charCount >= 50;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -703,18 +717,24 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           ),
           const SizedBox(height: 8),
           Text(
-            'In one sentence, who are you and what do you do?',
+            'Describe who you are and what you do. The more detail, the better AI understands you!',
             style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 24),
 
-          // Text input
+          // Large text input with character counter
           TextField(
             controller: _introController,
-            maxLines: 3,
+            minLines: 5,
+            maxLines: 10,
+            maxLength: 500,
+            onChanged: (_) => setState(() {}), // Update character count
             decoration: InputDecoration(
-              hintText: selectedPersona?.exampleIntro ?? 'E.g., I\'m the CEO of a tech company...',
-              hintStyle: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+              hintText: _getIntroHintText(selectedPersona),
+              hintStyle: AppTextStyles.body.copyWith(
+                color: AppColors.textSecondary.withOpacity(0.7),
+              ),
+              hintMaxLines: 5,
               filled: true,
               fillColor: Colors.grey.shade50,
               border: OutlineInputBorder(
@@ -726,9 +746,41 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
                 borderSide: BorderSide(color: AppColors.primary, width: 2),
               ),
               contentPadding: const EdgeInsets.all(16),
+              counterStyle: AppTextStyles.small.copyWith(
+                color: isGoodLength ? AppColors.success : AppColors.textSecondary,
+              ),
             ),
             style: AppTextStyles.body,
           ),
+
+          // Character count feedback
+          if (charCount > 0 && charCount < 50) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.amber.shade700, size: 16),
+                const SizedBox(width: 8),
+                Text(
+                  'Add more detail for better AI results (${50 - charCount} more chars recommended)',
+                  style: AppTextStyles.small.copyWith(color: Colors.amber.shade700),
+                ),
+              ],
+            ),
+          ],
+
+          if (isGoodLength) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.check_circle, color: AppColors.success, size: 16),
+                const SizedBox(width: 8),
+                Text(
+                  'Great! This will help AI create accurate content',
+                  style: AppTextStyles.small.copyWith(color: AppColors.success),
+                ),
+              ],
+            ),
+          ],
 
           const SizedBox(height: 16),
 
@@ -761,6 +813,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
                 _buildTip('Mention your industry or niche'),
                 _buildTip('Include your target audience'),
                 _buildTip('Add any unique selling points'),
+                _buildTip('Share your experience or achievements'),
               ],
             ),
           ),
@@ -793,9 +846,54 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
               ),
             ),
           ],
+
+          // Show host images status for personal brand
+          if (_selectedPersonaId == 'personal_brand' && _brandStatus?.hasHostImages == true) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Your Photos',
+              style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.person, color: AppColors.success, size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '${_brandStatus!.hostImageCount} photos ready for personalized content',
+                      style: AppTextStyles.body.copyWith(color: AppColors.success),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  /// Get persona-specific hint text for the intro field
+  String _getIntroHintText(PlanPersona? persona) {
+    switch (persona?.id) {
+      case 'personal_brand':
+        return 'Example: I am a CEO of a food tech company called APPZAP. We provide digital solutions for restaurants and the agricultural supply chain. My expertise is in technology and business strategy. I want to share my journey and insights about building startups in Laos.';
+      case 'product_sales':
+        return 'Example: I run an online shop selling organic skincare products. Our products are made from natural Lao ingredients. We target health-conscious women aged 25-45 who care about natural beauty.';
+      case 'content_creator':
+        return 'Example: I create content about Lao food and travel. I have 50K followers on Facebook and Instagram. My audience loves authentic Lao experiences and hidden gems around the country.';
+      case 'local_business':
+        return 'Example: I own a coffee shop in Vientiane called "Lao Beans". We serve specialty Lao coffee and homemade pastries. Our customers are young professionals and tourists looking for quality coffee.';
+      default:
+        return 'E.g., I\'m the CEO of a tech company specializing in food delivery...';
+    }
   }
 
   Widget _buildTip(String text) {
