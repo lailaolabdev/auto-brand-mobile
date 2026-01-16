@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   // API Configuration
-  static const String apiBaseUrl = 'https://90e5200a4d97.ngrok-free.app/api/v1';
+  static const String apiBaseUrl = 'https://496f5b473602.ngrok-free.app/api/v1';
 
   // For Android emulator use: http://10.0.2.2:8080/api/v1
   // For iOS simulator use: http://localhost:8080/api/v1
@@ -37,4 +37,3 @@ class AppConstants {
   static const String appName = 'Digital Artisan';
   static const String appVersion = '1.0.0';
 }
-

@@ -148,11 +148,18 @@ class _PostChatScreenState extends State<PostChatScreen> {
     _scrollToBottom();
 
     try {
+      print('📤 [POST_CHAT] Sending regeneration request...');
       final response = await _repository.sendChatMessage(
         widget.postId,
         userMessage,
       );
+      print('📥 [POST_CHAT] Received response - textChanged: ${response.textChanged}, imageChanged: ${response.imageChanged}');
+      print('📥 [POST_CHAT] AI response has caption: ${response.aiResponse.generatedCaption != null}');
+      print('📥 [POST_CHAT] AI response has image: ${response.aiResponse.generatedImageUrl != null}');
+      print('📥 [POST_CHAT] Updated post caption length: ${response.post.caption.length}');
 
+      if (!mounted) return;
+      
       setState(() {
         // Remove temp message and add real ones
         _conversations.removeLast();
@@ -162,22 +169,50 @@ class _PostChatScreenState extends State<PostChatScreen> {
         _isSending = false;
       });
 
+      // Ensure scroll happens after state update renders
+      await Future.delayed(const Duration(milliseconds: 100));
       _scrollToBottom();
+      
+      // Show success feedback
+      if (mounted && (response.textChanged || response.imageChanged)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    response.textChanged && response.imageChanged
+                        ? '✅ ອັບເດດຂໍ້ຄວາມ ແລະ ຮູບພາບແລ້ວ!'
+                        : response.textChanged
+                            ? '✅ ອັບເດດຂໍ້ຄວາມແລ້ວ!'
+                            : '✅ ອັບເດດຮູບພາບແລ້ວ!',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     } catch (e) {
+      print('❌ [POST_CHAT] Error: $e');
+      if (!mounted) return;
+      
       setState(() {
         // Remove temp message on error
         _conversations.removeLast();
         _isSending = false;
       });
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 

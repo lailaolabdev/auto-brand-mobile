@@ -158,7 +158,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
   void _openChatForRegeneration() {
     if (_post == null) return;
-    
+
     // Navigate to the chat screen for regeneration
     context.push('/post/${widget.postId}/chat').then((_) {
       // Reload post when returning from chat screen
@@ -206,7 +206,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-          ),
+            ),
         ],
       ),
       body: SingleChildScrollView(
@@ -251,12 +251,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Platform & Scheduled Time Row
-                  Container(
+                      Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
+                        decoration: BoxDecoration(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                     child: Row(
                       children: [
                         // Platform Icon
@@ -289,13 +289,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                               const SizedBox(height: 2),
                               Row(
                                 children: [
-                                  Icon(
+                      Icon(
                                     Icons.schedule,
                                     size: 14,
                                     color: AppColors.textSecondary,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
                                     DateFormat('MMM d, yyyy • h:mm a').format(_post!.scheduledTime),
                                     style: AppTextStyles.small.copyWith(
                                       color: AppColors.textSecondary,
@@ -321,8 +321,8 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                           'Tap to edit',
                           style: AppTextStyles.small.copyWith(
                             color: AppColors.primary,
-                          ),
                         ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -412,8 +412,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                   ],
                   const SizedBox(height: 24),
 
-                  // Actions (for draft and pending posts)
-                  if (_post!.status == 'draft' || _post!.status == 'pending') ...[
+                  // Actions (for draft, pending, AND approved posts - until posted)
+                  if (_post!.status != 'posted') ...[
+                    // Approve button - only for draft/pending
+                    if (_post!.status == 'draft' || _post!.status == 'pending') ...[
                     ElevatedButton.icon(
                       onPressed: _isUpdating ? null : _approvePost,
                       icon: _isUpdating
@@ -431,8 +433,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                       label: const Text('Approve & Schedule'),
                     ),
                     const SizedBox(height: 12),
+                    ],
                     
-                    // Regeneration info
+                    // Regeneration info (show for all non-posted)
                     if (_post!.regenerateCount > 0)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -440,13 +443,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              Icons.history,
+                              _post!.regenerateCount >= 3 ? Icons.block : Icons.history,
                               size: 16,
-                              color: AppColors.textSecondary,
+                              color: _post!.regenerateCount >= 3
+                                  ? AppColors.error
+                                  : AppColors.textSecondary,
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              'Regenerated ${_post!.regenerateCount}/3 times',
+                              _post!.regenerateCount >= 3
+                                  ? 'Max regenerations reached (3/3)'
+                                  : '${3 - _post!.regenerateCount} of 3 regenerations remaining',
                               style: AppTextStyles.small.copyWith(
                                 color: _post!.regenerateCount >= 3
                                     ? AppColors.error
@@ -457,9 +464,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                         ),
                       ),
                     
-                    // Regenerate button (only if under limit)
+                    // Regenerate button (only if under limit - works for approved too!)
                     if (_post!.regenerateCount < 3)
-                      OutlinedButton.icon(
+                    OutlinedButton.icon(
                         onPressed: _isUpdating ? null : _openChatForRegeneration,
                         icon: const Icon(Icons.chat_outlined),
                         label: Text(

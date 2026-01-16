@@ -12,7 +12,7 @@ import '../models/chat_event.dart';
 /// Configuration for WebSocket connection
 class WebSocketConfig {
   static const String wsBaseUrl =
-      'wss://90e5200a4d97.ngrok-free.app'; // ngrok tunnel (use ws:// for local, wss:// for ngrok)
+      'wss://496f5b473602.ngrok-free.app'; // ngrok tunnel (use ws:// for local, wss:// for ngrok)
 
   // Heartbeat settings
   static const Duration pingInterval = Duration(seconds: 30);

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../shared/models/post_model.dart';
 import '../../data/repositories/post_review_repository.dart';
 
@@ -26,11 +27,48 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   late Post _post;
   bool _isLoading = false;
   bool _isRetryingImage = false;
+  
+  // Social connection state
+  bool _isCheckingConnection = true;
+  bool _hasConnectedPage = false;
+  String? _connectedPageName;
 
   @override
   void initState() {
     super.initState();
     _post = widget.initialPost;
+    _checkSocialConnection();
+  }
+  
+  /// Check if the brand has a connected social page for posting
+  Future<void> _checkSocialConnection() async {
+    setState(() => _isCheckingConnection = true);
+    
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get('/brands/current/social/pages');
+      final pages = response.data['data'] as List? ?? [];
+      
+      // Find a connected page for the post's platform
+      final platform = _post.platformTarget.toLowerCase();
+      final connectedPages = pages.where((p) => 
+        (p['platform'] as String?)?.toLowerCase() == platform
+      ).toList();
+      
+      setState(() {
+        _hasConnectedPage = connectedPages.isNotEmpty;
+        _connectedPageName = connectedPages.isNotEmpty 
+            ? connectedPages.first['page_name'] as String?
+            : null;
+        _isCheckingConnection = false;
+      });
+    } catch (e) {
+      // If error checking, assume no connection
+      setState(() {
+        _hasConnectedPage = false;
+        _isCheckingConnection = false;
+      });
+    }
   }
 
   bool get _isPending => _post.approvalStatus == 'pending';
@@ -82,12 +120,18 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   Future<void> _handlePublishNow() async {
+    // Check if there's a connected page first
+    if (!_hasConnectedPage) {
+      _showConnectPageDialog();
+      return;
+    }
+    
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Post Now?'),
         content: Text(
-          'This will publish to ${_post.platformTarget} immediately.',
+          'This will publish to ${_connectedPageName ?? _post.platformTarget} immediately.',
         ),
         actions: [
           TextButton(
@@ -147,6 +191,91 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           ),
         );
       }
+    }
+  }
+  
+  /// Show dialog to prompt user to connect a social page
+  void _showConnectPageDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              _getPlatformIcon(),
+              color: _getPlatformColor(),
+              size: 28,
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Connect Facebook Page')),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'To post to ${_post.platformTarget.toUpperCase()}, you need to connect a page first.',
+              style: AppTextStyles.body,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: AppColors.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Go to Settings → Connect Accounts to link your Facebook page.',
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Later'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              context.push('/settings/connect-accounts').then((_) {
+                // Recheck connection after returning
+                _checkSocialConnection();
+              });
+            },
+            icon: const Icon(Icons.link, size: 18),
+            label: const Text('Connect Now'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Color _getPlatformColor() {
+    switch (_post.platformTarget.toLowerCase()) {
+      case 'facebook':
+        return const Color(0xFF1877F2);
+      case 'instagram':
+        return const Color(0xFFE4405F);
+      case 'tiktok':
+        return Colors.black;
+      default:
+        return AppColors.primary;
     }
   }
 
@@ -648,6 +777,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     );
   }
 
+  /// Check if the post can still be regenerated
+  bool get _canRegenerate => !_isPosted && _post.regenerateCount < 3;
+  
+  /// Max regenerations allowed
+  static const int _maxRegenerations = 3;
+  
   Widget _buildBottomActions() {
     if (_isPosted) {
       return const SizedBox.shrink();
@@ -668,37 +803,95 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       child: SafeArea(
         child: _isLoading || _isPosting || _isRegenerating
             ? const Center(child: CircularProgressIndicator())
-            : Row(
+            : Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Regenerate button (always visible when not posted)
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _handleRegenerate,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Regenerate'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Main action button
-                  Expanded(
-                    flex: 2,
-                    child: _isPending
-                        ? ElevatedButton.icon(
-                            onPressed: _handleApprove,
-                            icon: const Icon(Icons.check),
-                            label: const Text('Approve'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.success,
-                            ),
-                          )
-                        : ElevatedButton.icon(
-                            onPressed: _handlePublishNow,
-                            icon: const Icon(Icons.send),
-                            label: const Text('Post Now'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
+                  // Regeneration limit info
+                  if (_post.regenerateCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _canRegenerate ? Icons.refresh : Icons.block,
+                            size: 16,
+                            color: _canRegenerate ? AppColors.textSecondary : AppColors.error,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _canRegenerate
+                                ? '${_maxRegenerations - _post.regenerateCount}/$_maxRegenerations regenerations left'
+                                : 'Max regenerations reached',
+                            style: AppTextStyles.small.copyWith(
+                              color: _canRegenerate ? AppColors.textSecondary : AppColors.error,
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      // Regenerate button (visible when not posted AND under max limit)
+                      if (_canRegenerate)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _handleRegenerate,
+                            icon: const Icon(Icons.chat_outlined, size: 18),
+                            label: const Text('Edit with AI'),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: null, // Disabled
+                            icon: const Icon(Icons.block, size: 18),
+                            label: const Text('Max Reached'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 12),
+                      // Main action button
+                      Expanded(
+                        flex: 2,
+                        child: _isPending
+                            ? ElevatedButton.icon(
+                                onPressed: _handleApprove,
+                                icon: const Icon(Icons.check),
+                                label: const Text('Approve'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.success,
+                                ),
+                              )
+                            : _isCheckingConnection
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    ),
+                                  )
+                                : _hasConnectedPage
+                                    ? ElevatedButton.icon(
+                                        onPressed: _handlePublishNow,
+                                        icon: const Icon(Icons.send),
+                                        label: const Text('Post Now'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.primary,
+                                        ),
+                                      )
+                                    : ElevatedButton.icon(
+                                        onPressed: _showConnectPageDialog,
+                                        icon: const Icon(Icons.link),
+                                        label: Text('Connect ${_post.platformTarget.toUpperCase()}'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF1877F2),
+                                        ),
+                                      ),
+                      ),
+                    ],
                   ),
                 ],
               ),
