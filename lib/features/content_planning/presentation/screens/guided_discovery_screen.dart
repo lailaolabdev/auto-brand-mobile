@@ -38,6 +38,10 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   String? _selectedComfortId;
   String? _selectedStyleId;
   List<String> _selectedProductIds = [];
+  String? _selectedIndustryId;
+  String? _selectedToneId;
+  bool _useLogoAsWatermark = true; // Default to use logo
+  bool _isAutoFilled = false; // Track if intro was auto-filled
 
   // Current step (0-4)
   int _currentStep = 0;
@@ -74,10 +78,16 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
       ]);
 
       if (mounted) {
+        final options = results[0] as PlanDiscoveryOptions;
+        final brandStatus = results[1] as BrandSetupStatus;
+        
         setState(() {
-          _options = results[0] as PlanDiscoveryOptions;
-          _brandStatus = results[1] as BrandSetupStatus;
+          _options = options;
+          _brandStatus = brandStatus;
           _isLoading = false;
+          
+          // Auto-fill from brand settings
+          _autoFillFromBrand(brandStatus, options);
         });
       }
     } catch (e) {
@@ -86,6 +96,38 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           _error = e.toString();
           _isLoading = false;
         });
+      }
+    }
+  }
+  
+  /// Auto-fill fields from brand settings
+  void _autoFillFromBrand(BrandSetupStatus brandStatus, PlanDiscoveryOptions options) {
+    final brandInfo = brandStatus.brandInfo;
+    if (brandInfo == null) return;
+    
+    // Auto-fill description/intro
+    if (brandInfo.hasDescription && _introController.text.isEmpty) {
+      _introController.text = brandInfo.description;
+      _isAutoFilled = true;
+    }
+    
+    // Auto-select industry if matches
+    if (brandInfo.hasIndustry) {
+      final matchingIndustry = options.industries
+          .where((i) => i.id == brandInfo.industry || i.name.toLowerCase() == brandInfo.industry.toLowerCase())
+          .firstOrNull;
+      if (matchingIndustry != null) {
+        _selectedIndustryId = matchingIndustry.id;
+      }
+    }
+    
+    // Auto-select tone if matches
+    if (brandInfo.hasTone) {
+      final matchingTone = options.brandTones
+          .where((t) => t.id == brandInfo.tone || t.name.toLowerCase() == brandInfo.tone.toLowerCase())
+          .firstOrNull;
+      if (matchingTone != null) {
+        _selectedToneId = matchingTone.id;
       }
     }
   }
@@ -355,6 +397,10 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
       hasHostImages: _brandStatus?.hasHostImages ?? false,
       hostImageCount: _brandStatus?.hostImageCount ?? 0,
       hasLogo: _brandStatus?.hasLogo ?? false,
+      // Brand profile context for AI
+      industryId: _selectedIndustryId,
+      toneId: _selectedToneId,
+      useLogoAsWatermark: _useLogoAsWatermark,
       // Product details for AI context
       products: productInfoList,
     );
@@ -707,211 +753,364 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     final isGoodLength = charCount >= 50;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Tell me about yourself',
-            style: AppTextStyles.h2,
+            style: AppTextStyles.h3.copyWith(fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Text(
-            'Describe who you are and what you do. The more detail, the better AI understands you!',
-            style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+            'The more detail, the better AI understands you!',
+            style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
-          // Large text input with character counter
+          // Auto-fill indicator (compact)
+          if (_isAutoFilled)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.auto_awesome, color: AppColors.primary, size: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Auto-filled from your brand profile',
+                    style: AppTextStyles.small.copyWith(color: AppColors.primary, fontWeight: FontWeight.w500),
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _introController.clear();
+                        _isAutoFilled = false;
+                      });
+                    },
+                    child: Text('Clear', style: AppTextStyles.small.copyWith(color: AppColors.primary)),
+                  ),
+                ],
+              ),
+            ),
+
+          // Text input with character counter
           TextField(
             controller: _introController,
-            minLines: 5,
-            maxLines: 10,
+            minLines: 4,
+            maxLines: 8,
             maxLength: 500,
-            onChanged: (_) => setState(() {}), // Update character count
+            onChanged: (_) => setState(() {
+              _isAutoFilled = false;
+            }),
             decoration: InputDecoration(
               hintText: _getIntroHintText(selectedPersona),
               hintStyle: AppTextStyles.body.copyWith(
-                color: AppColors.textSecondary.withOpacity(0.7),
+                color: AppColors.textSecondary.withOpacity(0.6),
+                fontSize: 13,
               ),
-              hintMaxLines: 5,
+              hintMaxLines: 4,
               filled: true,
               fillColor: Colors.grey.shade50,
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: AppColors.primary, width: 2),
               ),
-              contentPadding: const EdgeInsets.all(16),
+              contentPadding: const EdgeInsets.all(14),
               counterStyle: AppTextStyles.small.copyWith(
                 color: isGoodLength ? AppColors.success : AppColors.textSecondary,
               ),
             ),
-            style: AppTextStyles.body,
+            style: AppTextStyles.body.copyWith(fontSize: 14),
           ),
 
-          // Character count feedback
-          if (charCount > 0 && charCount < 50) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.amber.shade700, size: 16),
-                const SizedBox(width: 8),
-                Text(
-                  'Add more detail for better AI results (${50 - charCount} more chars recommended)',
-                  style: AppTextStyles.small.copyWith(color: Colors.amber.shade700),
-                ),
-              ],
+          // Compact character feedback
+          if (charCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    isGoodLength ? Icons.check_circle : Icons.info_outline,
+                    color: isGoodLength ? AppColors.success : Colors.amber.shade700,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isGoodLength 
+                        ? 'Great! This will help AI create accurate content'
+                        : 'Add more detail (${50 - charCount} more chars)',
+                    style: AppTextStyles.small.copyWith(
+                      color: isGoodLength ? AppColors.success : Colors.amber.shade700,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
 
-          if (isGoodLength) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.check_circle, color: AppColors.success, size: 16),
-                const SizedBox(width: 8),
-                Text(
-                  'Great! This will help AI create accurate content',
-                  style: AppTextStyles.small.copyWith(color: AppColors.success),
-                ),
-              ],
-            ),
-          ],
+          const SizedBox(height: 20),
+          
+          // Industry & Tone Selectors (compact row)
+          _buildIndustryToneSelector(),
 
           const SizedBox(height: 16),
 
-          // Helper text with tips
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(12),
+          // Compact asset status row
+          _buildCompactAssetStatus(),
+          
+          // Logo usage option (for personal branding)
+          if (_brandStatus?.hasLogo == true) ...[
+            const SizedBox(height: 16),
+            _buildLogoUsageOption(),
+          ],
+        ],
+      ),
+    );
+  }
+  
+  /// Build compact asset status indicators
+  Widget _buildCompactAssetStatus() {
+    final List<Widget> indicators = [];
+    
+    // Products indicator for product sellers
+    if (_selectedPersonaId == 'product_sales' && _brandStatus?.hasProducts == true) {
+      indicators.add(_buildAssetChip(
+        Icons.inventory_2,
+        '${_brandStatus!.productCount} products',
+        AppColors.success,
+      ));
+    }
+    
+    // Host images indicator for personal brand
+    if ((_selectedPersonaId == 'personal_brand' || _selectedPersonaId == 'content_creator') && 
+        _brandStatus?.hasHostImages == true) {
+      indicators.add(_buildAssetChip(
+        Icons.person,
+        '${_brandStatus!.hostImageCount} photos ready',
+        AppColors.success,
+      ));
+    }
+    
+    if (indicators.isEmpty) return const SizedBox.shrink();
+    
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: indicators,
+    );
+  }
+  
+  Widget _buildAssetChip(IconData icon, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 14),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: AppTextStyles.small.copyWith(color: color, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  /// Build Industry & Tone compact selector
+  Widget _buildIndustryToneSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Your Content Profile',
+          style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            // Industry dropdown
+            Expanded(
+              child: _buildCompactDropdown(
+                label: 'Industry',
+                value: _selectedIndustryId,
+                items: _options?.industries ?? [],
+                onChanged: (value) => setState(() => _selectedIndustryId = value),
+                itemBuilder: (industry) => '${industry.emoji} ${industry.name}',
+                idGetter: (industry) => industry.id,
+              ),
             ),
+            const SizedBox(width: 12),
+            // Tone dropdown
+            Expanded(
+              child: _buildCompactDropdown(
+                label: 'Tone',
+                value: _selectedToneId,
+                items: _options?.brandTones ?? [],
+                onChanged: (value) => setState(() => _selectedToneId = value),
+                itemBuilder: (tone) => '${tone.emoji} ${tone.name}',
+                idGetter: (tone) => tone.id,
+              ),
+            ),
+          ],
+        ),
+        if (_selectedIndustryId != null || _selectedToneId != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(Icons.check, color: AppColors.success, size: 14),
+              const SizedBox(width: 6),
+              Text(
+                'Using settings from your brand profile',
+                style: AppTextStyles.small.copyWith(color: AppColors.success),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+  
+  /// Build compact dropdown selector
+  Widget _buildCompactDropdown<T>({
+    required String label,
+    required String? value,
+    required List<T> items,
+    required void Function(String?) onChanged,
+    required String Function(T) itemBuilder,
+    required String Function(T) idGetter,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: value,
+          hint: Text(label, style: AppTextStyles.small.copyWith(color: AppColors.textSecondary)),
+          isExpanded: true,
+          icon: const Icon(Icons.expand_more, size: 20),
+          style: AppTextStyles.body.copyWith(fontSize: 13),
+          items: items.map((item) {
+            return DropdownMenuItem<String>(
+              value: idGetter(item),
+              child: Text(
+                itemBuilder(item),
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.body.copyWith(fontSize: 13),
+              ),
+            );
+          }).toList(),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+  
+  /// Build logo usage option
+  Widget _buildLogoUsageOption() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        children: [
+          // Logo preview
+          if (_brandStatus?.brandInfo?.logoUrl != null)
+            Container(
+              width: 48,
+              height: 48,
+              margin: const EdgeInsets.only(right: 16),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: CachedNetworkImage(
+                  imageUrl: _brandStatus!.brandInfo!.logoUrl!,
+                  fit: BoxFit.cover,
+                  placeholder: (context, url) => Icon(Icons.image, color: AppColors.primary),
+                  errorWidget: (context, url, error) => Icon(Icons.business, color: AppColors.primary),
+                ),
+              ),
+            )
+          else
+            Container(
+              width: 48,
+              height: 48,
+              margin: const EdgeInsets.only(right: 16),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.business, color: AppColors.primary),
+            ),
+          
+          // Label and toggle
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.lightbulb_outline, color: Colors.blue.shade700, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Tips for better AI results:',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: Colors.blue.shade700,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                Text(
+                  'Use logo on images',
+                  style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(height: 8),
-                _buildTip('Mention your industry or niche'),
-                _buildTip('Include your target audience'),
-                _buildTip('Add any unique selling points'),
-                _buildTip('Share your experience or achievements'),
+                Text(
+                  'Add as watermark on AI-generated images',
+                  style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+                ),
               ],
             ),
           ),
-
-          // Show available products if product seller
-          if (_selectedPersonaId == 'product_sales' && _brandStatus?.hasProducts == true) ...[
-            const SizedBox(height: 24),
-            Text(
-              'Your Products',
-              style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.inventory_2, color: AppColors.success, size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${_brandStatus!.productCount} products will be used by AI',
-                      style: AppTextStyles.body.copyWith(color: AppColors.success),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Show host images status for personal brand
-          if (_selectedPersonaId == 'personal_brand' && _brandStatus?.hasHostImages == true) ...[
-            const SizedBox(height: 24),
-            Text(
-              'Your Photos',
-              style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.person, color: AppColors.success, size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${_brandStatus!.hostImageCount} photos ready for personalized content',
-                      style: AppTextStyles.body.copyWith(color: AppColors.success),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// Get persona-specific hint text for the intro field
-  String _getIntroHintText(PlanPersona? persona) {
-    switch (persona?.id) {
-      case 'personal_brand':
-        return 'Example: I am a CEO of a food tech company called APPZAP. We provide digital solutions for restaurants and the agricultural supply chain. My expertise is in technology and business strategy. I want to share my journey and insights about building startups in Laos.';
-      case 'product_sales':
-        return 'Example: I run an online shop selling organic skincare products. Our products are made from natural Lao ingredients. We target health-conscious women aged 25-45 who care about natural beauty.';
-      case 'content_creator':
-        return 'Example: I create content about Lao food and travel. I have 50K followers on Facebook and Instagram. My audience loves authentic Lao experiences and hidden gems around the country.';
-      case 'local_business':
-        return 'Example: I own a coffee shop in Vientiane called "Lao Beans". We serve specialty Lao coffee and homemade pastries. Our customers are young professionals and tourists looking for quality coffee.';
-      default:
-        return 'E.g., I\'m the CEO of a tech company specializing in food delivery...';
-    }
-  }
-
-  Widget _buildTip(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 32, bottom: 4),
-      child: Row(
-        children: [
-          Icon(Icons.check, color: Colors.blue.shade600, size: 14),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: AppTextStyles.small.copyWith(color: Colors.blue.shade700),
-            ),
+          
+          Switch(
+            value: _useLogoAsWatermark,
+            onChanged: (value) => setState(() => _useLogoAsWatermark = value),
+            activeColor: AppColors.primary,
           ),
         ],
       ),
     );
+  }
+
+  /// Get persona-specific hint text for the intro field (concise)
+  String _getIntroHintText(PlanPersona? persona) {
+    switch (persona?.id) {
+      case 'personal_brand':
+        return 'E.g., CEO of APPZAP food tech company. Expert in technology & business strategy. Sharing startup insights...';
+      case 'product_sales':
+        return 'E.g., Online shop selling organic skincare. Natural Lao ingredients. Target: health-conscious women 25-45...';
+      case 'content_creator':
+        return 'E.g., Food & travel content creator. 50K followers. Sharing authentic Lao experiences...';
+      case 'local_business':
+        return 'E.g., Coffee shop owner in Vientiane. Specialty Lao coffee & pastries. Young professionals & tourists...';
+      default:
+        return 'E.g., I\'m the CEO of a tech company specializing in food delivery...';
+    }
   }
 
   // ========== STEP 3: GOAL ==========

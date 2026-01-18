@@ -1,3 +1,38 @@
+/// Brand info for auto-fill in content creation flow
+class BrandInfo {
+  final String id;
+  final String name;
+  final String description;
+  final String industry;
+  final String tone;
+  final String? logoUrl;
+
+  BrandInfo({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.industry,
+    required this.tone,
+    this.logoUrl,
+  });
+
+  factory BrandInfo.fromJson(Map<String, dynamic> json) {
+    return BrandInfo(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      industry: json['industry'] as String? ?? '',
+      tone: json['tone'] as String? ?? '',
+      logoUrl: json['logo_url'] as String?,
+    );
+  }
+
+  bool get hasDescription => description.isNotEmpty;
+  bool get hasIndustry => industry.isNotEmpty;
+  bool get hasTone => tone.isNotEmpty;
+  bool get hasLogo => logoUrl != null && logoUrl!.isNotEmpty;
+}
+
 /// Model representing the brand setup status for content planning
 class BrandSetupStatus {
   final bool hasProducts;
@@ -8,6 +43,7 @@ class BrandSetupStatus {
   final bool hasBrandImages; // Alias for hasHostImages
   final bool isComplete;
   final List<ProductSummary> products;
+  final BrandInfo? brandInfo; // Brand profile info for auto-fill
 
   BrandSetupStatus({
     required this.hasProducts,
@@ -18,6 +54,7 @@ class BrandSetupStatus {
     required this.hasBrandImages,
     required this.isComplete,
     required this.products,
+    this.brandInfo,
   });
 
   factory BrandSetupStatus.fromJson(Map<String, dynamic> json) {
@@ -33,6 +70,9 @@ class BrandSetupStatus {
               ?.map((e) => ProductSummary.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
+      brandInfo: json['brand_info'] != null 
+          ? BrandInfo.fromJson(json['brand_info'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -50,6 +90,15 @@ class BrandSetupStatus {
 
   /// Check if any setup is needed
   bool get needsSetup => needsProducts || needsLogo;
+  
+  /// Check if brand has description for auto-fill
+  bool get hasBrandDescription => brandInfo?.hasDescription ?? false;
+  
+  /// Check if brand has industry for auto-fill
+  bool get hasBrandIndustry => brandInfo?.hasIndustry ?? false;
+  
+  /// Check if brand has tone for auto-fill
+  bool get hasBrandTone => brandInfo?.hasTone ?? false;
 }
 
 /// Lightweight product model for selection

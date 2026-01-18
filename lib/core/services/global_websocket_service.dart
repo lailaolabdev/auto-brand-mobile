@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../constants/app_constants.dart';
 import '../storage/secure_storage.dart';
-import '../network/dio_client.dart';
 
 /// Global WebSocket service for the entire app
 /// This is a SINGLE GLOBAL INSTANCE (industry standard pattern)
@@ -38,7 +37,6 @@ class GlobalWebSocketService {
   // Configuration
   static const Duration _pingInterval = Duration(seconds: 30);
   static const Duration _pongTimeout = Duration(seconds: 10);
-  static const Duration _initialReconnectDelay = Duration(seconds: 1);
   static const Duration _maxReconnectDelay = Duration(seconds: 30);
   static const int _maxReconnectAttempts = 10;
 
@@ -116,16 +114,39 @@ class GlobalWebSocketService {
       final jsonData = jsonDecode(data as String) as Map<String, dynamic>;
       final eventType = jsonData['type'] as String?;
       
-      print('🔌 [GLOBAL_WS] Received: $eventType');
+      print('');
+      print('═══════════════════════════════════════════════════════════');
+      print('🔌 [GLOBAL_WS] MESSAGE RECEIVED');
+      print('═══════════════════════════════════════════════════════════');
+      print('🔌 [GLOBAL_WS] Event type: $eventType');
+      print('🔌 [GLOBAL_WS] Full JSON data:');
+      jsonData.forEach((key, value) {
+        print('   - $key: $value');
+      });
 
       // Parse and emit event
       final event = WebSocketEvent.fromJson(jsonData);
+      print('🔌 [GLOBAL_WS] Parsed event:');
+      print('   - type: ${event.type}');
+      print('   - isJobEvent: ${event.isJobEvent}');
+      print('   - jobId: ${event.jobId}');
+      print('   - progress: ${event.progress}');
+      print('   - currentStep: ${event.currentStep}');
+      print('   - nested data keys: ${event.data.keys.toList()}');
+      print('═══════════════════════════════════════════════════════════');
+      print('');
+      
       if (!_eventController.isClosed) {
         _eventController.add(event);
+        print('🔌 [GLOBAL_WS] ✅ Event emitted to ${_eventController.hasListener ? "listeners" : "NO LISTENERS"}');
+      } else {
+        print('⚠️ [GLOBAL_WS] Event controller is closed, cannot emit');
       }
 
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('🔌 [GLOBAL_WS] Error parsing message: $e');
+      print('🔌 [GLOBAL_WS] Raw data: $data');
+      print('🔌 [GLOBAL_WS] Stack trace: $stackTrace');
     }
   }
 
@@ -257,30 +278,48 @@ enum WebSocketConnectionState {
 }
 
 /// Base WebSocket event
+/// 
+/// Backend sends messages in this format:
+/// {
+///   "type": "job_progress",
+///   "timestamp": "2024-01-01T00:00:00Z",
+///   "data": {
+///     "job_id": "...",
+///     "progress": 10,
+///     "current_step": "Generating text..."
+///   }
+/// }
 class WebSocketEvent {
   final String type;
   final DateTime timestamp;
-  final Map<String, dynamic> data;
+  final Map<String, dynamic> rawJson;  // Full message
+  final Map<String, dynamic> data;     // Nested data object
 
   WebSocketEvent({
     required this.type,
     required this.timestamp,
+    required this.rawJson,
     required this.data,
   });
 
   factory WebSocketEvent.fromJson(Map<String, dynamic> json) {
     final type = json['type'] as String? ?? 'unknown';
     
+    // Extract the nested 'data' field if it exists, otherwise use the json itself
+    final nestedData = json['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    
     return WebSocketEvent(
       type: type,
       timestamp: json['timestamp'] != null 
           ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
           : DateTime.now(),
-      data: json,
+      rawJson: json,
+      data: nestedData,  // This is the NESTED data, not the full message
     );
   }
 
   // Convenience getters for content plan events
+  // Content plan events have data directly in the nested 'data' field
   bool get isContentPlanUpdate => type == 'content_plan_progress' || type == 'content_plan_completed';
   
   String? get planId => data['plan_id'] as String?;
@@ -290,6 +329,24 @@ class WebSocketEvent {
   int? get postsCount => data['posts_count'] as int?;
   String? get currentTheme => data['current_theme'] as String?;
   String? get message => data['message'] as String?;
+  
+  // Convenience getters for job events (post regeneration)
+  // Job events have all data in the nested 'data' field
+  bool get isJobEvent => type == 'job_progress' || type == 'job_completed' || type == 'job_failed';
+  bool get isJobProgress => type == 'job_progress';
+  bool get isJobCompleted => type == 'job_completed';
+  bool get isJobFailed => type == 'job_failed';
+  
+  String? get jobId => data['job_id'] as String?;
+  String? get jobType => data['job_type'] as String?;
+  int? get progress => data['progress'] as int?;
+  int? get totalSteps => data['total_steps'] as int?;
+  int? get currentStepNumber => data['current_step_number'] as int?;
+  String? get currentStep => data['current_step'] as String?;
+  String? get errorMessage => data['error_message'] as String?;
+  String? get referenceId => data['reference_id'] as String?;
+  String? get referenceType => data['reference_type'] as String?;
+  bool get canRetry => data['can_retry'] as bool? ?? false;
 }
 
 // ============================================================================

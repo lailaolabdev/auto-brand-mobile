@@ -19,7 +19,6 @@ class PostDetailScreen extends StatefulWidget {
 class _PostDetailScreenState extends State<PostDetailScreen> {
   bool _isLoading = true;
   bool _isUpdating = false;
-  bool _isEditing = false;
   bool _hasChanges = false;
   Post? _post;
   late TextEditingController _captionController;
@@ -61,7 +60,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         _captionController.text = _post!.caption;
         _originalCaption = _post!.caption;
         _hasChanges = false;
-        _isEditing = false;
       });
     } catch (e) {
       if (mounted) {
@@ -106,7 +104,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         setState(() {
           _originalCaption = _captionController.text;
           _hasChanges = false;
-          _isEditing = false;
         });
         _captionFocusNode.unfocus();
       }
@@ -125,7 +122,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     setState(() {
       _captionController.text = _originalCaption;
       _hasChanges = false;
-      _isEditing = false;
     });
     _captionFocusNode.unfocus();
   }
@@ -137,19 +133,68 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
     try {
       final dio = DioClient().dio;
-      await dio.post('/posts/${widget.postId}/approve');
+      // Use PATCH method - backend expects PATCH /:id/approve
+      await dio.patch('/posts/${widget.postId}/approve');
 
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Post approved!')));
-        context.pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Text('Post approved! Ready to publish.'),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        // Reload post to show updated status and Post Now button
+        _loadPost();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Approval failed: $e')));
+      }
+    } finally {
+      setState(() => _isUpdating = false);
+    }
+  }
+  
+  Future<void> _publishNow() async {
+    if (_post == null) return;
+
+    setState(() => _isUpdating = true);
+
+    try {
+      final dio = DioClient().dio;
+      await dio.post('/posts/${widget.postId}/publish-now');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Text('Post published successfully!'),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        // Reload post to show updated status
+        _loadPost();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Publish failed: $e')));
       }
     } finally {
       setState(() => _isUpdating = false);
@@ -246,70 +291,53 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               ),
 
             Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Platform & Scheduled Time Row
-                      Container(
-                    padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
+                  // Compact single-line info bar
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
                       color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.divider.withValues(alpha: 0.5)),
+                    ),
                     child: Row(
                       children: [
-                        // Platform Icon
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: _getPlatformColor(_post!.platformTarget).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            _getPlatformIcon(_post!.platformTarget),
-                            size: 22,
-                            color: _getPlatformColor(_post!.platformTarget),
+                        Icon(
+                          Icons.schedule,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            DateFormat('MMM d, yyyy • h:mm a').format(_post!.scheduledTime),
+                            style: AppTextStyles.small.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        // Platform & Time Info
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _post!.platformTarget.toUpperCase(),
-                                style: AppTextStyles.small.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: _getPlatformColor(_post!.platformTarget),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Row(
-                                children: [
-                      Icon(
-                                    Icons.schedule,
-                                    size: 14,
-                                    color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                                    DateFormat('MMM d, yyyy • h:mm a').format(_post!.scheduledTime),
-                                    style: AppTextStyles.small.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: _getPlatformColor(_post!.platformTarget).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            _post!.platformTarget.toUpperCase(),
+                            style: AppTextStyles.small.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: _getPlatformColor(_post!.platformTarget),
+                              fontSize: 10,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
 
                   // Caption Header
                   Row(
@@ -327,50 +355,52 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                   ),
                   const SizedBox(height: 8),
 
-                  // Tappable/Editable Caption Box
-                  GestureDetector(
-                    onTap: (_post!.status == 'pending' || _post!.status == 'draft') 
-                        ? () {
-                            setState(() => _isEditing = true);
-                            _captionFocusNode.requestFocus();
-                          }
-                        : null,
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _isEditing 
-                            ? AppColors.surface 
-                            : AppColors.surface.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(12),
-                        border: _isEditing 
-                            ? Border.all(color: AppColors.primary, width: 2)
-                            : _hasChanges
-                                ? Border.all(color: AppColors.warning, width: 2)
-                                : Border.all(color: Colors.transparent),
-                      ),
-                      child: (_post!.status == 'pending' || _post!.status == 'draft')
-                          ? TextField(
-                              controller: _captionController,
-                              focusNode: _captionFocusNode,
-                              maxLines: null,
-                              minLines: 4,
-                              style: AppTextStyles.body,
-                              decoration: InputDecoration(
-                                hintText: 'Write your caption...',
-                                hintStyle: AppTextStyles.body.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
+                  // Single outline caption box (no double border)
+                  (_post!.status == 'pending' || _post!.status == 'draft')
+                      ? TextField(
+                          controller: _captionController,
+                          focusNode: _captionFocusNode,
+                          maxLines: null,
+                          minLines: 1,
+                          style: AppTextStyles.body,
+                          decoration: InputDecoration(
+                            hintText: 'Tap to edit caption...',
+                            hintStyle: AppTextStyles.body.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: AppColors.divider),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(
+                                color: _hasChanges ? AppColors.warning : AppColors.divider,
+                                width: _hasChanges ? 2 : 1,
                               ),
-                              onTap: () {
-                                setState(() => _isEditing = true);
-                              },
-                            )
-                          : Text(_post!.caption, style: AppTextStyles.body),
-                    ),
-                  ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: AppColors.primary, width: 2),
+                            ),
+                            filled: true,
+                            fillColor: AppColors.background,
+                            contentPadding: const EdgeInsets.all(12),
+                          ),
+                          onTap: () {
+                            // Focus the text field for editing
+                            _captionFocusNode.requestFocus();
+                          },
+                        )
+                      : Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.divider),
+                          ),
+                          child: Text(_post!.caption, style: AppTextStyles.body),
+                        ),
                   
                   // Save/Cancel buttons - only show when there are changes
                   if (_hasChanges) ...[
@@ -410,102 +440,148 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
 
                   // Actions (for draft, pending, AND approved posts - until posted)
                   if (_post!.status != 'posted') ...[
-                    // Approve button - only for draft/pending
-                    if (_post!.status == 'draft' || _post!.status == 'pending') ...[
-                    ElevatedButton.icon(
-                      onPressed: _isUpdating ? null : _approvePost,
-                      icon: _isUpdating
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation(
-                                  Colors.white,
-                                ),
+                    // Main action buttons - horizontal layout
+                    Row(
+                      children: [
+                        // Left side: Edit with AI Chat button
+                        if (_post!.regenerateCount < 3)
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _isUpdating ? null : _openChatForRegeneration,
+                              icon: const Icon(Icons.chat_outlined, size: 18),
+                              label: Text(
+                                _post!.regenerateCount > 0
+                                    ? 'AI Chat (${3 - _post!.regenerateCount})'
+                                    : 'Edit with AI',
+                                style: const TextStyle(fontSize: 13),
                               ),
-                            )
-                          : const Icon(Icons.check_circle),
-                      label: const Text('Approve & Schedule'),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              ),
+                            ),
+                          ),
+                        if (_post!.regenerateCount < 3) const SizedBox(width: 8),
+                        
+                        // Right side: Primary action button
+                        Expanded(
+                          flex: _post!.regenerateCount < 3 ? 1 : 2,
+                          child: _post!.status == 'approved'
+                              // Post Now button for approved posts
+                              ? ElevatedButton.icon(
+                                  onPressed: _isUpdating ? null : _publishNow,
+                                  icon: _isUpdating
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(Icons.send, size: 18),
+                                  label: const Text('Post Now'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                  ),
+                                )
+                              // Approve button for draft/pending posts
+                              : ElevatedButton.icon(
+                                  onPressed: _isUpdating ? null : _approvePost,
+                                  icon: _isUpdating
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(Icons.check_circle, size: 18),
+                                  label: const Text('Approve'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.success,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                  ),
+                                ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    ],
                     
-                    // Regeneration info (show for all non-posted)
-                    if (_post!.regenerateCount > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _post!.regenerateCount >= 3 ? Icons.block : Icons.history,
-                              size: 16,
+                    // Regeneration count info (compact)
+                    if (_post!.regenerateCount > 0) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _post!.regenerateCount >= 3 ? Icons.block : Icons.history,
+                            size: 14,
+                            color: _post!.regenerateCount >= 3
+                                ? AppColors.error
+                                : AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _post!.regenerateCount >= 3
+                                ? 'Max regenerations (3/3)'
+                                : '${3 - _post!.regenerateCount}/3 remaining',
+                            style: AppTextStyles.small.copyWith(
                               color: _post!.regenerateCount >= 3
                                   ? AppColors.error
                                   : AppColors.textSecondary,
+                              fontSize: 11,
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _post!.regenerateCount >= 3
-                                  ? 'Max regenerations reached (3/3)'
-                                  : '${3 - _post!.regenerateCount} of 3 regenerations remaining',
+                          ),
+                          const Spacer(),
+                          // View versions link
+                          TextButton(
+                            onPressed: _openVersions,
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(0, 0),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              'View Versions',
                               style: AppTextStyles.small.copyWith(
-                                color: _post!.regenerateCount >= 3
-                                    ? AppColors.error
-                                    : AppColors.textSecondary,
+                                color: AppColors.primary,
+                                fontSize: 11,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
+                    ],
                     
-                    // Regenerate button (only if under limit - works for approved too!)
-                    if (_post!.regenerateCount < 3)
-                    OutlinedButton.icon(
-                        onPressed: _isUpdating ? null : _openChatForRegeneration,
-                        icon: const Icon(Icons.chat_outlined),
-                        label: Text(
-                          _post!.regenerateCount > 0
-                              ? 'Edit with AI Chat (${3 - _post!.regenerateCount} left)'
-                              : 'Edit with AI Chat',
-                        ),
-                      )
-                    else
+                    // Max regenerations warning
+                    if (_post!.regenerateCount >= 3)
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.block, color: AppColors.error, size: 18),
-                            const SizedBox(width: 8),
+                            Icon(Icons.info_outline, color: AppColors.error, size: 16),
+                            const SizedBox(width: 6),
                             Text(
                               'Max regenerations reached',
-                              style: AppTextStyles.body.copyWith(
+                              style: AppTextStyles.small.copyWith(
                                 color: AppColors.error,
+                                fontSize: 12,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    
-                    // View all versions button
-                    if (_post!.regenerateCount > 0) ...[
-                      const SizedBox(height: 12),
-                      TextButton.icon(
-                        onPressed: _openVersions,
-                        icon: const Icon(Icons.layers_outlined),
-                        label: const Text('View All Versions'),
-                      ),
-                    ],
                   ],
                 ],
               ),
@@ -526,19 +602,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         return AppColors.primary;
       default:
         return AppColors.textSecondary;
-    }
-  }
-
-  IconData _getPlatformIcon(String platform) {
-    switch (platform.toLowerCase()) {
-      case 'facebook':
-        return Icons.facebook;
-      case 'instagram':
-        return Icons.camera_alt;
-      case 'tiktok':
-        return Icons.music_note;
-      default:
-        return Icons.share;
     }
   }
   

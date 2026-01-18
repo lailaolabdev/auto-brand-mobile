@@ -210,11 +210,14 @@ class PostReviewRepository {
     String postId,
     String message, {
     String? quickAction,
+    List<String>? referenceImages,
   }) async {
     try {
       final response = await _dio.post('/posts/$postId/chat/async', data: {
         'message': message,
         if (quickAction != null) 'quick_action': quickAction,
+        if (referenceImages != null && referenceImages.isNotEmpty) 
+          'reference_images': referenceImages,
       });
 
       return SendChatMessageAsyncResponse(
@@ -388,6 +391,7 @@ class ChatConversation {
   final String? quickAction;
   final int? processingTimeMs;
   final DateTime createdAt;
+  final List<String>? referenceImages; // User-provided reference images
 
   ChatConversation({
     required this.id,
@@ -400,6 +404,7 @@ class ChatConversation {
     this.quickAction,
     this.processingTimeMs,
     required this.createdAt,
+    this.referenceImages,
   });
 
   factory ChatConversation.fromJson(Map<String, dynamic> json) {
@@ -414,6 +419,9 @@ class ChatConversation {
       quickAction: json['quick_action'] as String?,
       processingTimeMs: json['processing_time_ms'] as int?,
       createdAt: DateTime.parse(json['created_at'] as String),
+      referenceImages: json['reference_images'] != null 
+          ? List<String>.from(json['reference_images'] as List)
+          : null,
     );
   }
 
@@ -421,6 +429,8 @@ class ChatConversation {
   bool get isAssistant => role == 'assistant';
   bool get hasGeneratedContent =>
       generatedCaption != null || generatedImageUrl != null;
+  bool get hasReferenceImages =>
+      referenceImages != null && referenceImages!.isNotEmpty;
 }
 
 /// Quick action button item

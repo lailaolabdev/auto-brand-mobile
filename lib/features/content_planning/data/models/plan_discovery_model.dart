@@ -209,6 +209,68 @@ class PlanPostingSchedule {
   }
 }
 
+/// Industry option for brand categorization
+@immutable
+class Industry {
+  final String id;
+  final String emoji;
+  final String name;
+  final String? description;
+  final int sortOrder;
+  final bool isActive;
+
+  const Industry({
+    required this.id,
+    required this.emoji,
+    required this.name,
+    this.description,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory Industry.fromJson(Map<String, dynamic> json) {
+    return Industry(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '📦',
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Brand tone option for communication style
+@immutable
+class BrandTone {
+  final String id;
+  final String emoji;
+  final String name;
+  final String? description;
+  final int sortOrder;
+  final bool isActive;
+
+  const BrandTone({
+    required this.id,
+    required this.emoji,
+    required this.name,
+    this.description,
+    this.sortOrder = 0,
+    this.isActive = true,
+  });
+
+  factory BrandTone.fromJson(Map<String, dynamic> json) {
+    return BrandTone(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '😊',
+      name: json['name'] as String,
+      description: json['description'] as String?,
+      sortOrder: json['sort_order'] as int? ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
 /// All discovery options bundled together
 @immutable
 class PlanDiscoveryOptions {
@@ -217,6 +279,8 @@ class PlanDiscoveryOptions {
   final List<PlanComfortLevel> comfortLevels;
   final List<PlanVisualStyle> visualStyles;
   final List<PlanPostingSchedule> postingSchedules;
+  final List<Industry> industries;
+  final List<BrandTone> brandTones;
 
   const PlanDiscoveryOptions({
     this.personas = const [],
@@ -224,6 +288,8 @@ class PlanDiscoveryOptions {
     this.comfortLevels = const [],
     this.visualStyles = const [],
     this.postingSchedules = const [],
+    this.industries = const [],
+    this.brandTones = const [],
   });
 
   factory PlanDiscoveryOptions.fromJson(Map<String, dynamic> json) {
@@ -246,6 +312,14 @@ class PlanDiscoveryOptions {
           [],
       postingSchedules: (json['posting_schedules'] as List<dynamic>?)
               ?.map((e) => PlanPostingSchedule.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      industries: (json['industries'] as List<dynamic>?)
+              ?.map((e) => Industry.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      brandTones: (json['brand_tones'] as List<dynamic>?)
+              ?.map((e) => BrandTone.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
     );
@@ -343,6 +417,11 @@ class PlanDiscoveryInputFull extends PlanDiscoveryInput {
   final int hostImageCount;
   final bool hasLogo;
   
+  // Brand profile context for AI
+  final String? industryId;
+  final String? toneId;
+  final bool useLogoAsWatermark;
+  
   // Product details for AI context
   final List<ProductInfo> products;
 
@@ -359,6 +438,9 @@ class PlanDiscoveryInputFull extends PlanDiscoveryInput {
     required this.hostImageCount,
     required this.hasLogo,
     required this.products,
+    this.industryId,
+    this.toneId,
+    this.useLogoAsWatermark = true,
   });
 
   @override
@@ -372,6 +454,9 @@ class PlanDiscoveryInputFull extends PlanDiscoveryInput {
       'host_image_count': hostImageCount,
       'has_logo': hasLogo,
       'products': products.map((p) => p.toJson()).toList(),
+      'industry_id': industryId,
+      'tone_id': toneId,
+      'use_logo_as_watermark': useLogoAsWatermark,
     };
   }
 }

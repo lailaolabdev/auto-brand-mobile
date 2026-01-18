@@ -19,6 +19,9 @@ class PremiumPaymentScreen extends StatefulWidget {
   final List<String> postingTimes;
   final String? description;
   
+  // Content Mix Strategy (percentage-based distribution from AI)
+  final Map<String, int>? contentMix;
+  
   // Discovery Flow Context (for persona-aware AI prompts)
   final String? personaId;        // personal_brand, product_sales, content_creator, local_business
   final String? userIntro;        // User's self-description
@@ -38,6 +41,7 @@ class PremiumPaymentScreen extends StatefulWidget {
     required this.isFree,
     required this.postingTimes,
     this.description,
+    this.contentMix, // Percentage-based distribution from AI strategy
     // Discovery Flow Context
     this.personaId,
     this.userIntro,
@@ -108,7 +112,7 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
       await Future.delayed(const Duration(seconds: 2));
 
       if (mounted) {
-        // Navigate to generating screen with all required data (now includes persona context)
+        // Navigate to generating screen with all required data (now includes persona context AND content mix)
         context.go('/content-planning/generating', extra: {
           'selectedProductIds': widget.selectedProductIds,
           'goals': widget.goals,
@@ -120,6 +124,8 @@ class _PremiumPaymentScreenState extends State<PremiumPaymentScreen>
           'totalPrice': widget.totalPrice,
           'isFree': widget.isFree,
           'description': widget.description,
+          // Content Mix Strategy (percentage-based distribution from AI)
+          if (widget.contentMix != null) 'contentMix': widget.contentMix,
           // Discovery Flow Context (for persona-aware AI prompts)
           'personaId': widget.personaId,
           'userIntro': widget.userIntro,

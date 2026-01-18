@@ -9,6 +9,40 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../shared/widgets/app_snackbar.dart';
 
+/// Industry model for dropdown
+class IndustryOption {
+  final String id;
+  final String emoji;
+  final String name;
+
+  IndustryOption({required this.id, required this.emoji, required this.name});
+
+  factory IndustryOption.fromJson(Map<String, dynamic> json) {
+    return IndustryOption(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '📦',
+      name: json['name'] as String,
+    );
+  }
+}
+
+/// BrandTone model for dropdown
+class ToneOption {
+  final String id;
+  final String emoji;
+  final String name;
+
+  ToneOption({required this.id, required this.emoji, required this.name});
+
+  factory ToneOption.fromJson(Map<String, dynamic> json) {
+    return ToneOption(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '😊',
+      name: json['name'] as String,
+    );
+  }
+}
+
 class BrandEditScreen extends StatefulWidget {
   final String brandId;
 
@@ -22,58 +56,131 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameController;
   late TextEditingController _descriptionController;
-  late TextEditingController _industryController;
-  late TextEditingController _toneController;
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isUploadingLogo = false;
   String? _logoUrl;
   File? _selectedLogo;
+  
+  // Industry and Tone dropdowns
+  List<IndustryOption> _industries = [];
+  List<ToneOption> _tones = [];
+  String? _selectedIndustryId;
+  String? _selectedToneId;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController();
     _descriptionController = TextEditingController();
-    _industryController = TextEditingController();
-    _toneController = TextEditingController();
-    _loadBrandData();
+    _loadData();
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _descriptionController.dispose();
-    _industryController.dispose();
-    _toneController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadBrandData() async {
+  Future<void> _loadData() async {
     try {
       final dio = DioClient().dio;
-      final response = await dio.get('/brands/${widget.brandId}');
+      
+      // Load brand data and discovery options (industries, tones) in parallel
+      final results = await Future.wait([
+        dio.get('/brands/${widget.brandId}'),
+        dio.get('/content-plans/discovery/options'),
+      ]);
+      
+      final brandResponse = results[0];
+      final optionsResponse = results[1];
 
-      if (response.data != null) {
+      if (mounted) {
+        // Parse industries
+        final industriesList = (optionsResponse.data['industries'] as List<dynamic>?)
+            ?.map((e) => IndustryOption.fromJson(e as Map<String, dynamic>))
+            .toList() ?? [];
+        
+        // Parse tones
+        final tonesList = (optionsResponse.data['brand_tones'] as List<dynamic>?)
+            ?.map((e) => ToneOption.fromJson(e as Map<String, dynamic>))
+            .toList() ?? [];
+        
         setState(() {
-          _nameController.text = response.data['name'] ?? '';
-          _descriptionController.text = response.data['description'] ?? '';
-          _industryController.text = response.data['industry'] ?? '';
-          _toneController.text = response.data['tone'] ?? '';
-          _logoUrl = response.data['logo_url'];
+          _industries = industriesList;
+          _tones = tonesList;
+          
+          // Load brand data
+          _nameController.text = brandResponse.data['name'] ?? '';
+          _descriptionController.text = brandResponse.data['description'] ?? '';
+          _logoUrl = brandResponse.data['logo_url'];
+          
+          // Match industry by ID or name
+          final brandIndustry = brandResponse.data['industry'] as String? ?? '';
+          _selectedIndustryId = _findIndustryId(brandIndustry);
+          
+          // Match tone by ID or name
+          final brandTone = brandResponse.data['tone'] as String? ?? '';
+          _selectedToneId = _findToneId(brandTone);
+          
           _isLoading = false;
         });
       }
     } on DioException catch (e) {
-      print('ERROR - Loading brand: $e');
+      print('ERROR - Loading data: $e');
       if (mounted) {
         AppSnackBar.showError(
           context,
-          e.response?.data['error'] ?? 'Failed to load brand',
+          e.response?.data['error'] ?? 'Failed to load data',
         );
         setState(() => _isLoading = false);
       }
     }
+  }
+  
+  /// Find industry ID by matching ID or name
+  String? _findIndustryId(String value) {
+    if (value.isEmpty) return null;
+    
+    // Try exact ID match first
+    final byId = _industries.where((i) => i.id == value).firstOrNull;
+    if (byId != null) return byId.id;
+    
+    // Try name match (case insensitive)
+    final byName = _industries.where(
+      (i) => i.name.toLowerCase() == value.toLowerCase()
+    ).firstOrNull;
+    if (byName != null) return byName.id;
+    
+    // Try partial match
+    final byPartial = _industries.where(
+      (i) => i.name.toLowerCase().contains(value.toLowerCase()) ||
+             value.toLowerCase().contains(i.name.toLowerCase())
+    ).firstOrNull;
+    return byPartial?.id;
+  }
+  
+  /// Find tone ID by matching ID or name
+  String? _findToneId(String value) {
+    if (value.isEmpty) return null;
+    
+    // Try exact ID match first
+    final byId = _tones.where((t) => t.id == value).firstOrNull;
+    if (byId != null) return byId.id;
+    
+    // Try name match (case insensitive)
+    final byName = _tones.where(
+      (t) => t.name.toLowerCase() == value.toLowerCase()
+    ).firstOrNull;
+    if (byName != null) return byName.id;
+    
+    // Try partial match
+    final byPartial = _tones.where(
+      (t) => t.name.toLowerCase().contains(value.toLowerCase()) ||
+             value.toLowerCase().contains(t.name.toLowerCase())
+    ).firstOrNull;
+    return byPartial?.id;
   }
 
   Future<void> _pickLogo() async {
@@ -146,8 +253,8 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
       await dio.put('/brands/${widget.brandId}', data: {
         'name': _nameController.text.trim(),
         'description': _descriptionController.text.trim(),
-        'industry': _industryController.text.trim(),
-        'tone': _toneController.text.trim(),
+        'industry': _selectedIndustryId ?? '',
+        'tone': _selectedToneId ?? '',
         if (_logoUrl != null) 'logo_url': _logoUrl,
       });
 
@@ -338,35 +445,17 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
                     ),
                     const SizedBox(height: 24),
 
-                    // Industry
+                    // Industry Dropdown
                     Text('Industry', style: AppTextStyles.bodyMedium),
                     const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _industryController,
-                      decoration: InputDecoration(
-                        hintText: 'e.g., Food & Beverage, Technology',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        prefixIcon: const Icon(Icons.category),
-                      ),
-                    ),
+                    _buildIndustryDropdown(),
                     const SizedBox(height: 24),
 
-                    // Tone
+                    // Tone Dropdown
                     Text('Brand Tone', style: AppTextStyles.bodyMedium),
                     const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _toneController,
-                      decoration: InputDecoration(
-                        hintText: 'e.g., Friendly, Professional',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        prefixIcon: const Icon(Icons.record_voice_over),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    _buildToneDropdown(),
+                    const SizedBox(height: 8),
                     Text(
                       'The tone helps AI generate content that matches your brand voice.',
                       style: AppTextStyles.small.copyWith(
@@ -396,6 +485,108 @@ class _BrandEditScreenState extends State<BrandEditScreen> {
                 ),
               ),
             ),
+    );
+  }
+  
+  /// Build Industry dropdown selector
+  Widget _buildIndustryDropdown() {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: ButtonTheme(
+          alignedDropdown: true,
+          child: DropdownButton<String>(
+            value: _selectedIndustryId,
+            hint: Row(
+              children: [
+                Icon(Icons.category, color: AppColors.textSecondary, size: 20),
+                const SizedBox(width: 12),
+                Text(
+                  'Select your industry',
+                  style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            icon: const Icon(Icons.expand_more),
+            items: _industries.map((industry) {
+              return DropdownMenuItem<String>(
+                value: industry.id,
+                child: Row(
+                  children: [
+                    Text(industry.emoji, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        industry.name,
+                        style: AppTextStyles.body,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+            onChanged: (value) => setState(() => _selectedIndustryId = value),
+          ),
+        ),
+      ),
+    );
+  }
+  
+  /// Build Tone dropdown selector
+  Widget _buildToneDropdown() {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: ButtonTheme(
+          alignedDropdown: true,
+          child: DropdownButton<String>(
+            value: _selectedToneId,
+            hint: Row(
+              children: [
+                Icon(Icons.record_voice_over, color: AppColors.textSecondary, size: 20),
+                const SizedBox(width: 12),
+                Text(
+                  'Select your brand tone',
+                  style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            icon: const Icon(Icons.expand_more),
+            items: _tones.map((tone) {
+              return DropdownMenuItem<String>(
+                value: tone.id,
+                child: Row(
+                  children: [
+                    Text(tone.emoji, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        tone.name,
+                        style: AppTextStyles.body,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+            onChanged: (value) => setState(() => _selectedToneId = value),
+          ),
+        ),
+      ),
     );
   }
 }

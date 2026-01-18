@@ -19,6 +19,10 @@ class GeneratingScreen extends StatefulWidget {
   final List<String> times;
   final ContentPackage package;
   
+  // Content Mix Strategy (percentage-based distribution from AI)
+  // e.g., {"thought_leadership": 35, "behind_scenes": 25, "industry_insights": 25}
+  final Map<String, int>? contentMix;
+  
   // Discovery Flow Context (for persona-aware AI prompts)
   final String? personaId;        // personal_brand, product_sales, content_creator, local_business
   final String? userIntro;        // User's self-description
@@ -34,6 +38,7 @@ class GeneratingScreen extends StatefulWidget {
     required this.audience,
     required this.times,
     required this.package,
+    this.contentMix, // Percentage-based distribution from AI strategy
     // Discovery Flow Context
     this.personaId,
     this.userIntro,
@@ -191,6 +196,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
       }
 
       // Prepare request (now includes persona context for persona-aware AI prompts)
+      // AND content_mix for percentage-based distribution
       final contentPlan = ContentPlan(
         selectedProductIds: widget.selectedProductIds,
         goals: widget.goals,
@@ -199,6 +205,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
         postingTimes: widget.times,
         duration: widget.package.id,
         postsCount: widget.package.postsCount,
+        contentMix: widget.contentMix, // Pass percentage-based distribution from AI strategy
         // Discovery Flow Context
         personaId: widget.personaId,
         userIntro: widget.userIntro,
@@ -208,6 +215,7 @@ class _GeneratingScreenState extends State<GeneratingScreen>
       );
       
       print('🎭 [GENERATING] Persona: ${widget.personaId}, Goal: ${widget.successGoalId}');
+      print('📊 [GENERATING] Content mix: ${widget.contentMix}');
 
       await _updateProgress(0.1, 'Submitting to AI...');
 

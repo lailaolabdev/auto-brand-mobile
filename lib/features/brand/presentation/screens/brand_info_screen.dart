@@ -5,8 +5,41 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../../../shared/widgets/app_dialog.dart';
-import '../../../../shared/widgets/app_snackbar.dart';
 import 'package:dio/dio.dart';
+
+/// Industry model for dropdown
+class IndustryOption {
+  final String id;
+  final String emoji;
+  final String name;
+
+  IndustryOption({required this.id, required this.emoji, required this.name});
+
+  factory IndustryOption.fromJson(Map<String, dynamic> json) {
+    return IndustryOption(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '📦',
+      name: json['name'] as String,
+    );
+  }
+}
+
+/// BrandTone model for dropdown
+class ToneOption {
+  final String id;
+  final String emoji;
+  final String name;
+
+  ToneOption({required this.id, required this.emoji, required this.name});
+
+  factory ToneOption.fromJson(Map<String, dynamic> json) {
+    return ToneOption(
+      id: json['id'] as String,
+      emoji: json['emoji'] as String? ?? '😊',
+      name: json['name'] as String,
+    );
+  }
+}
 
 class BrandInfoScreen extends StatefulWidget {
   const BrandInfoScreen({super.key});
@@ -20,29 +53,57 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
 
-  String _selectedIndustry = 'E-commerce';
-  String _selectedTone = 'Friendly';
+  // Industry and Tone from database
+  List<IndustryOption> _industries = [];
+  List<ToneOption> _tones = [];
+  String? _selectedIndustryId;
+  String? _selectedToneId;
+  
   bool _isLoading = false;
+  bool _isLoadingOptions = true;
 
-  final List<String> _industries = [
-    'E-commerce',
-    'Food & Beverage',
-    'Fashion',
-    'Technology',
-    'Health & Wellness',
-    'Education',
-    'Real Estate',
-    'Travel',
-    'Other',
-  ];
-
-  final List<String> _tones = ['Professional', 'Friendly', 'Luxury', 'Playful'];
+  @override
+  void initState() {
+    super.initState();
+    _loadOptions();
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
     _descriptionController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadOptions() async {
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get('/content-plans/discovery/options');
+
+      if (mounted) {
+        // Parse industries
+        final industriesList = (response.data['industries'] as List<dynamic>?)
+            ?.map((e) => IndustryOption.fromJson(e as Map<String, dynamic>))
+            .toList() ?? [];
+        
+        // Parse tones
+        final tonesList = (response.data['brand_tones'] as List<dynamic>?)
+            ?.map((e) => ToneOption.fromJson(e as Map<String, dynamic>))
+            .toList() ?? [];
+        
+        setState(() {
+          _industries = industriesList;
+          _tones = tonesList;
+          _isLoadingOptions = false;
+        });
+      }
+    } on DioException catch (e) {
+      print('ERROR - Loading options: $e');
+      if (mounted) {
+        setState(() => _isLoadingOptions = false);
+        // Continue with empty lists, user can still create brand
+      }
+    }
   }
 
   Future<void> _createBrand() async {
@@ -57,8 +118,8 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
         data: {
           'name': _nameController.text.trim(),
           'description': _descriptionController.text.trim(),
-          'industry': _selectedIndustry,
-          'tone': _selectedTone,
+          'industry': _selectedIndustryId ?? '',
+          'tone': _selectedToneId ?? '',
         },
       );
 
@@ -193,147 +254,226 @@ class _BrandInfoScreenState extends State<BrandInfoScreen> {
         backgroundColor: AppColors.background,
         title: const Text('Create Your Brand'),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Progress indicator
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(2),
+      body: _isLoadingOptions
+          ? const Center(child: CircularProgressIndicator())
+          : SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Progress indicator
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Container(
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppColors.divider,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 32),
+
+                      Text('Tell us about your brand', style: AppTextStyles.h1),
+                      const SizedBox(height: 8),
+                      Text(
+                        'We\'ll use this to generate personalized content',
+                        style: AppTextStyles.body.copyWith(
+                          color: AppColors.textSecondary,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Container(
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.divider,
-                          borderRadius: BorderRadius.circular(2),
+                      const SizedBox(height: 32),
+
+                      // Brand Name
+                      Text('Brand Name *', style: AppTextStyles.caption),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          hintText: 'Enter your brand name',
                         ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Please enter a brand name';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Brand Description
+                      Text('Brand Description', style: AppTextStyles.caption),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _descriptionController,
+                        decoration: const InputDecoration(
+                          hintText: 'Tell us about your brand or yourself',
+                        ),
+                        maxLines: 3,
+                        maxLength: 500,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Great for personal branding! Describe what you do, your expertise, or what makes you unique.',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Industry Dropdown
+                      Text('Industry', style: AppTextStyles.caption),
+                      const SizedBox(height: 8),
+                      _buildIndustryDropdown(),
+                      const SizedBox(height: 24),
+
+                      // Tone Dropdown
+                      Text('Brand Tone', style: AppTextStyles.caption),
+                      const SizedBox(height: 8),
+                      _buildToneDropdown(),
+                      const SizedBox(height: 8),
+                      Text(
+                        'The tone helps AI generate content that matches your brand voice.',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 40),
+
+                      // Continue Button
+                      ElevatedButton(
+                        onPressed: _isLoading ? null : _createBrand,
+                        child: _isLoading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation(Colors.white),
+                                ),
+                              )
+                            : const Text('Continue'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  /// Build Industry dropdown selector
+  Widget _buildIndustryDropdown() {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: ButtonTheme(
+          alignedDropdown: true,
+          child: DropdownButton<String>(
+            value: _selectedIndustryId,
+            hint: Row(
+              children: [
+                Icon(Icons.category, color: AppColors.textSecondary, size: 20),
+                const SizedBox(width: 12),
+                Text(
+                  'Select your industry',
+                  style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            icon: const Icon(Icons.expand_more),
+            items: _industries.map((industry) {
+              return DropdownMenuItem<String>(
+                value: industry.id,
+                child: Row(
+                  children: [
+                    Text(industry.emoji, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        industry.name,
+                        style: AppTextStyles.body,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 32),
+              );
+            }).toList(),
+            onChanged: (value) => setState(() => _selectedIndustryId = value),
+          ),
+        ),
+      ),
+    );
+  }
 
-                Text('Tell us about your brand', style: AppTextStyles.h1),
-                const SizedBox(height: 8),
+  /// Build Tone dropdown selector
+  Widget _buildToneDropdown() {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: ButtonTheme(
+          alignedDropdown: true,
+          child: DropdownButton<String>(
+            value: _selectedToneId,
+            hint: Row(
+              children: [
+                Icon(Icons.record_voice_over, color: AppColors.textSecondary, size: 20),
+                const SizedBox(width: 12),
                 Text(
-                  'We\'ll use this to generate personalized content',
-                  style: AppTextStyles.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 32),
-
-                // Brand Name
-                Text('Brand Name *', style: AppTextStyles.caption),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    hintText: 'Enter your brand name',
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter a brand name';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 24),
-
-                // Brand Description
-                Text('Brand Description', style: AppTextStyles.caption),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _descriptionController,
-                  decoration: const InputDecoration(
-                    hintText: 'Tell us about your brand or yourself',
-                  ),
-                  maxLines: 3,
-                  maxLength: 500,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Great for personal branding! Describe what you do, your expertise, or what makes you unique.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Industry
-                Text('Industry *', style: AppTextStyles.caption),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: _selectedIndustry,
-                  decoration: const InputDecoration(
-                    hintText: 'Select your industry',
-                  ),
-                  items: _industries.map((industry) {
-                    return DropdownMenuItem(
-                      value: industry,
-                      child: Text(industry),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    setState(() => _selectedIndustry = value!);
-                  },
-                ),
-                const SizedBox(height: 24),
-
-                // Tone
-                Text('Brand Tone *', style: AppTextStyles.caption),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _tones.map((tone) {
-                    final isSelected = _selectedTone == tone;
-                    return ChoiceChip(
-                      label: Text(tone),
-                      selected: isSelected,
-                      onSelected: (selected) {
-                        setState(() => _selectedTone = tone);
-                      },
-                      selectedColor: AppColors.primary,
-                      labelStyle: AppTextStyles.body.copyWith(
-                        color:
-                            isSelected ? Colors.white : AppColors.textPrimary,
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 40),
-
-                // Continue Button
-                ElevatedButton(
-                  onPressed: _isLoading ? null : _createBrand,
-                  child: _isLoading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(Colors.white),
-                          ),
-                        )
-                      : const Text('Continue'),
+                  'Select your brand tone',
+                  style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
                 ),
               ],
             ),
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            icon: const Icon(Icons.expand_more),
+            items: _tones.map((tone) {
+              return DropdownMenuItem<String>(
+                value: tone.id,
+                child: Row(
+                  children: [
+                    Text(tone.emoji, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        tone.name,
+                        style: AppTextStyles.body,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+            onChanged: (value) => setState(() => _selectedToneId = value),
           ),
         ),
       ),

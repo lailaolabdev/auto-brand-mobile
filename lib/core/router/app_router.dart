@@ -346,6 +346,16 @@ class AppRouter {
               .toList() ?? ['19:00'];
           final description = extra?['description'] as String?;
           
+          // Content Mix Strategy (percentage-based distribution from AI)
+          Map<String, int>? contentMix;
+          if (extra?['contentMix'] != null) {
+            contentMix = Map<String, int>.from(
+              (extra!['contentMix'] as Map).map(
+                (key, value) => MapEntry(key.toString(), (value as num).toInt()),
+              ),
+            );
+          }
+          
           // Discovery Flow Context (for persona-aware AI prompts)
           final personaId = extra?['personaId'] as String?;
           final userIntro = extra?['userIntro'] as String?;
@@ -364,6 +374,7 @@ class AppRouter {
             isFree: isFree,
             postingTimes: postingTimes,
             description: description,
+            contentMix: contentMix, // Percentage-based distribution from AI strategy
             // Discovery Flow Context
             personaId: personaId,
             userIntro: userIntro,
@@ -455,6 +466,16 @@ class AppRouter {
           final comfortLevelId = extra?['comfortLevelId'] as String?;
           final visualStyleId = extra?['visualStyleId'] as String?;
           
+          // Content Mix Strategy (percentage-based distribution from AI)
+          Map<String, int>? contentMix;
+          if (extra?['contentMix'] != null) {
+            contentMix = Map<String, int>.from(
+              (extra!['contentMix'] as Map).map(
+                (key, value) => MapEntry(key.toString(), (value as num).toInt()),
+              ),
+            );
+          }
+          
           return GeneratingScreen(
             selectedProductIds: selectedProductIds,
             goals: goals,
@@ -462,6 +483,7 @@ class AppRouter {
             audience: audience,
             times: times,
             package: package,
+            contentMix: contentMix, // Percentage-based distribution from AI strategy
             // Discovery Flow Context
             personaId: personaId,
             userIntro: userIntro,

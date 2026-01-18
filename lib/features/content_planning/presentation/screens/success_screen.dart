@@ -6,9 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/models/post_model.dart';
 import '../../data/repositories/post_review_repository.dart';
-import 'post_detail_screen.dart';
-
-// ignore_for_file: unused_import
 
 class SuccessScreen extends StatefulWidget {
   final int postsGenerated;
@@ -348,20 +345,12 @@ class _SuccessScreenState extends State<SuccessScreen> {
   }
 
   void _showPostDetail(Post post, int index) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => PostDetailScreen(
-          initialPost: post,
-          onPostUpdated: (updatedPost) {
-            setState(() {
-              _posts[index] = updatedPost;
-              _updateCounts();
-            });
-          },
-        ),
-      ),
-    );
+    // Use unified PostDetailScreen via go_router
+    // This screen has inline tap-to-edit, regeneration, and all features
+    context.push('/post/${post.id}').then((_) {
+      // Reload posts when returning to refresh any changes
+      _loadPosts();
+    });
   }
 
   IconData _getPlatformIcon(String platform) {

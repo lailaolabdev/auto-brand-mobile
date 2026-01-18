@@ -505,6 +505,17 @@ class _TimingScreenState extends State<TimingScreen> {
                     // From discovery flow - go to premium payment
                     // Extract persona context from discoveryInput for persona-aware AI prompts
                     final input = widget.discoveryInput!;
+                    
+                    // Extract content mix from AI strategy (percentage-based distribution)
+                    Map<String, int>? contentMix;
+                    if (widget.aiStrategy != null && widget.aiStrategy!['content_mix'] != null) {
+                      contentMix = Map<String, int>.from(
+                        (widget.aiStrategy!['content_mix'] as Map).map(
+                          (key, value) => MapEntry(key.toString(), (value as num).toInt()),
+                        ),
+                      );
+                    }
+                    
                     context.push(
                       '/content-planning/premium-payment',
                       extra: {
@@ -524,6 +535,8 @@ class _TimingScreenState extends State<TimingScreen> {
                         'productCount': widget.productCount,
                         'hasHostImages': widget.hasHostImages,
                         'hostImageCount': widget.hostImageCount,
+                        // Content Mix Strategy (percentage-based distribution from AI)
+                        'contentMix': contentMix,
                         // Discovery Flow Context (for persona-aware AI prompts)
                         'personaId': input['persona_id'],
                         'userIntro': input['user_intro'],
