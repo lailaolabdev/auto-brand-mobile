@@ -379,6 +379,15 @@ class RetryImageResponse {
 // CHAT-BASED REGENERATION MODELS
 // ============================================================================
 
+/// Upload status for optimistic UI
+enum MessageUploadStatus {
+  pending,    // Just created, not sent yet
+  uploading,  // Images being uploaded
+  sending,    // Message being sent to server
+  sent,       // Successfully sent
+  failed,     // Upload or send failed
+}
+
 /// A single conversation message in the chat
 class ChatConversation {
   final String id;
@@ -391,7 +400,12 @@ class ChatConversation {
   final String? quickAction;
   final int? processingTimeMs;
   final DateTime createdAt;
-  final List<String>? referenceImages; // User-provided reference images
+  final List<String>? referenceImages; // Remote URLs (after upload)
+  
+  // Optimistic UI support (WhatsApp-like instant display)
+  final List<String>? localImagePaths; // Local file paths for instant preview
+  final MessageUploadStatus uploadStatus;
+  final String? uploadError; // Error message if upload failed
 
   ChatConversation({
     required this.id,
@@ -405,6 +419,9 @@ class ChatConversation {
     this.processingTimeMs,
     required this.createdAt,
     this.referenceImages,
+    this.localImagePaths,
+    this.uploadStatus = MessageUploadStatus.sent, // Default to sent for server messages
+    this.uploadError,
   });
 
   factory ChatConversation.fromJson(Map<String, dynamic> json) {
@@ -422,6 +439,42 @@ class ChatConversation {
       referenceImages: json['reference_images'] != null 
           ? List<String>.from(json['reference_images'] as List)
           : null,
+      uploadStatus: MessageUploadStatus.sent, // Server messages are always "sent"
+    );
+  }
+  
+  /// Create a copy with updated fields (for optimistic UI updates)
+  ChatConversation copyWith({
+    String? id,
+    String? postId,
+    String? role,
+    String? message,
+    String? conversationType,
+    String? generatedCaption,
+    String? generatedImageUrl,
+    String? quickAction,
+    int? processingTimeMs,
+    DateTime? createdAt,
+    List<String>? referenceImages,
+    List<String>? localImagePaths,
+    MessageUploadStatus? uploadStatus,
+    String? uploadError,
+  }) {
+    return ChatConversation(
+      id: id ?? this.id,
+      postId: postId ?? this.postId,
+      role: role ?? this.role,
+      message: message ?? this.message,
+      conversationType: conversationType ?? this.conversationType,
+      generatedCaption: generatedCaption ?? this.generatedCaption,
+      generatedImageUrl: generatedImageUrl ?? this.generatedImageUrl,
+      quickAction: quickAction ?? this.quickAction,
+      processingTimeMs: processingTimeMs ?? this.processingTimeMs,
+      createdAt: createdAt ?? this.createdAt,
+      referenceImages: referenceImages ?? this.referenceImages,
+      localImagePaths: localImagePaths ?? this.localImagePaths,
+      uploadStatus: uploadStatus ?? this.uploadStatus,
+      uploadError: uploadError ?? this.uploadError,
     );
   }
 
@@ -431,6 +484,13 @@ class ChatConversation {
       generatedCaption != null || generatedImageUrl != null;
   bool get hasReferenceImages =>
       referenceImages != null && referenceImages!.isNotEmpty;
+  bool get hasLocalImages =>
+      localImagePaths != null && localImagePaths!.isNotEmpty;
+  bool get hasAnyImages => hasReferenceImages || hasLocalImages;
+  bool get isUploading => uploadStatus == MessageUploadStatus.uploading;
+  bool get isSending => uploadStatus == MessageUploadStatus.sending;
+  bool get isFailed => uploadStatus == MessageUploadStatus.failed;
+  bool get isPending => uploadStatus == MessageUploadStatus.pending;
 }
 
 /// Quick action button item

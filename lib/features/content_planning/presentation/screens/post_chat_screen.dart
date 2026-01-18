@@ -401,53 +401,105 @@ class _PostChatScreenState extends State<PostChatScreen> {
     final userMessage = message.trim();
     print('');
     print('═══════════════════════════════════════════════════════════');
-    print('📤 [POST_CHAT] SEND MESSAGE FLOW STARTED');
+    print('📤 [POST_CHAT] SEND MESSAGE FLOW STARTED (Optimistic UI)');
     print('═══════════════════════════════════════════════════════════');
     print('📤 [POST_CHAT] User message: $userMessage');
     print('📤 [POST_CHAT] Reference images count: ${_referenceImages.length}');
     
-    // Upload reference images first if any
-    List<String> imageUrls = [];
-    if (_referenceImages.isNotEmpty) {
-      print('📤 [POST_CHAT] Uploading ${_referenceImages.length} reference images...');
-      setState(() {
-        _processingStatus = 'Uploading images...';
-        _isSending = true;
-      });
-      imageUrls = await _uploadReferenceImages();
-      print('📤 [POST_CHAT] Upload complete. Got ${imageUrls.length} URLs');
-    }
+    // ═══════════════════════════════════════════════════════════════════
+    // STEP 1: CAPTURE LOCAL IMAGES BEFORE CLEARING (for instant preview)
+    // ═══════════════════════════════════════════════════════════════════
+    final localImagePaths = _referenceImages.map((f) => f.path).toList();
+    final hasImages = localImagePaths.isNotEmpty;
+    print('📤 [POST_CHAT] Local image paths: $localImagePaths');
     
-    // Store image URLs before clearing (for display in chat bubble)
-    final refImagesForDisplay = List<String>.from(imageUrls);
-    print('📤 [POST_CHAT] URLs for display: $refImagesForDisplay');
-    
+    // Clear UI selections immediately
     _clearSelections();
 
-    // Add optimistic user message immediately (real-time feel)
-    // Include reference images so they show in the chat bubble
+    // ═══════════════════════════════════════════════════════════════════
+    // STEP 2: SHOW MESSAGE IMMEDIATELY WITH LOCAL IMAGES (WhatsApp-style)
+    // ═══════════════════════════════════════════════════════════════════
+    final tempMsgId = 'temp_user_${DateTime.now().millisecondsSinceEpoch}';
     final tempUserConv = ChatConversation(
-      id: 'temp_user_${DateTime.now().millisecondsSinceEpoch}',
+      id: tempMsgId,
       postId: widget.postId,
       role: 'user',
       message: userMessage,
       createdAt: DateTime.now(),
-      referenceImages: refImagesForDisplay.isNotEmpty ? refImagesForDisplay : null,
+      localImagePaths: hasImages ? localImagePaths : null,
+      uploadStatus: hasImages ? MessageUploadStatus.uploading : MessageUploadStatus.sending,
     );
     
     print('📤 [POST_CHAT] Created temp user message with:');
     print('   - message: $userMessage');
-    print('   - referenceImages: ${tempUserConv.referenceImages}');
+    print('   - localImagePaths: ${tempUserConv.localImagePaths}');
+    print('   - uploadStatus: ${tempUserConv.uploadStatus}');
 
     setState(() {
       _conversations.add(tempUserConv);
       _isSending = true;
-      _processingStatus = 'Starting...';
+      _processingStatus = hasImages ? 'Uploading images...' : 'Sending...';
       _isProcessingText = true;
     });
 
     _scrollToBottom();
 
+    // ═══════════════════════════════════════════════════════════════════
+    // STEP 3: UPLOAD IMAGES IN BACKGROUND (if any)
+    // ═══════════════════════════════════════════════════════════════════
+    List<String> imageUrls = [];
+    if (hasImages) {
+      print('📤 [POST_CHAT] Uploading ${_referenceImages.length} reference images in background...');
+      
+      // Restore _referenceImages temporarily for upload
+      // (they were cleared in _clearSelections)
+      final imagesToUpload = localImagePaths.map((p) => File(p)).toList();
+      _referenceImages.addAll(imagesToUpload);
+      
+      imageUrls = await _uploadReferenceImages();
+      print('📤 [POST_CHAT] Upload complete. Got ${imageUrls.length} URLs');
+      
+      // Update message status based on upload result
+      if (mounted) {
+        final msgIndex = _conversations.indexWhere((c) => c.id == tempMsgId);
+        if (msgIndex >= 0) {
+          if (imageUrls.isEmpty) {
+            // Upload failed
+            print('❌ [POST_CHAT] Image upload failed, marking message as failed');
+            setState(() {
+              _conversations[msgIndex] = _conversations[msgIndex].copyWith(
+                uploadStatus: MessageUploadStatus.failed,
+                uploadError: 'Failed to upload images. Tap to retry.',
+              );
+            });
+          } else {
+            // Upload succeeded - update with remote URLs
+            print('✅ [POST_CHAT] Image upload succeeded, updating message with URLs');
+            setState(() {
+              _conversations[msgIndex] = _conversations[msgIndex].copyWith(
+                referenceImages: imageUrls,
+                uploadStatus: MessageUploadStatus.sending,
+              );
+              _processingStatus = 'Sending...';
+            });
+          }
+        }
+      }
+      
+      // If upload failed, stop here and let user retry
+      if (imageUrls.isEmpty && hasImages) {
+        print('⚠️ [POST_CHAT] Stopping due to upload failure');
+        setState(() {
+          _isSending = false;
+          _processingStatus = '';
+        });
+        return;
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // STEP 4: SEND MESSAGE TO SERVER
+    // ═══════════════════════════════════════════════════════════════════
     try {
       print('');
       print('📤 [POST_CHAT] Calling async regeneration endpoint...');
@@ -471,6 +523,16 @@ class _PostChatScreenState extends State<PostChatScreen> {
         return;
       }
       
+      // Update temp message status to "sent"
+      final msgIndex = _conversations.indexWhere((c) => c.id == tempMsgId);
+      if (msgIndex >= 0) {
+        setState(() {
+          _conversations[msgIndex] = _conversations[msgIndex].copyWith(
+            uploadStatus: MessageUploadStatus.sent,
+          );
+        });
+      }
+      
       // Store job ID for WebSocket tracking
       print('📥 [POST_CHAT] Setting _currentJobId to: ${asyncResponse.jobId}');
       setState(() {
@@ -486,11 +548,17 @@ class _PostChatScreenState extends State<PostChatScreen> {
       print('═══════════════════════════════════════════════════════════');
       print('');
       
-      // Replace temp message with real user message if provided
+      // Replace temp message with real user message if provided (has server-side ID)
       if (asyncResponse.userMessage != null) {
         setState(() {
-          _conversations.removeLast();
-          _conversations.add(asyncResponse.userMessage!);
+          final msgIdx = _conversations.indexWhere((c) => c.id == tempMsgId);
+          if (msgIdx >= 0) {
+            // Keep local images for display, merge with server data
+            _conversations[msgIdx] = asyncResponse.userMessage!.copyWith(
+              localImagePaths: localImagePaths.isNotEmpty ? localImagePaths : null,
+              uploadStatus: MessageUploadStatus.sent,
+            );
+          }
         });
       }
       
@@ -533,7 +601,7 @@ class _PostChatScreenState extends State<PostChatScreen> {
       print('📥 [POST_CHAT] Sync response received');
 
       if (!mounted) return;
-      
+
       setState(() {
         // Remove temp message and add real ones
         _conversations.removeLast();
@@ -582,12 +650,12 @@ class _PostChatScreenState extends State<PostChatScreen> {
         _currentJobId = null;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: AppColors.error,
-        ),
-      );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppColors.error,
+          ),
+        );
     }
   }
 
@@ -1202,6 +1270,7 @@ class _PostChatScreenState extends State<PostChatScreen> {
 
   Widget _buildMessageBubble(ChatConversation conversation) {
     final isUser = conversation.isUser;
+    final hasAnyImages = conversation.hasAnyImages;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -1223,169 +1292,147 @@ class _PostChatScreenState extends State<PostChatScreen> {
             const SizedBox(width: 8),
           ],
 
-          // Message bubble
+          // Message bubble with retry tap for failed messages
           Flexible(
-            child: Container(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.75,
-              ),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isUser ? AppColors.primary : AppColors.surface,
-                borderRadius: BorderRadius.circular(16).copyWith(
-                  bottomRight: isUser ? const Radius.circular(4) : null,
-                  bottomLeft: !isUser ? const Radius.circular(4) : null,
+            child: GestureDetector(
+              onTap: conversation.isFailed ? () => _retryMessage(conversation) : null,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.75,
                 ),
-                border: isUser ? null : Border.all(color: AppColors.divider),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Show reference images for user messages
-                  if (isUser && conversation.hasReferenceImages) ...[
-                    SizedBox(
-                      height: 60,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: conversation.referenceImages!.length,
-                        itemBuilder: (context, index) {
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              right: index < conversation.referenceImages!.length - 1 ? 6 : 0,
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: CachedNetworkImage(
-                                imageUrl: conversation.referenceImages![index],
-                                width: 60,
-                                height: 60,
-                                fit: BoxFit.cover,
-                                placeholder: (_, __) => Container(
-                                  width: 60,
-                                  height: 60,
-                                  color: Colors.white24,
-                                ),
-                                errorWidget: (_, __, ___) => Container(
-                                  width: 60,
-                                  height: 60,
-                                  color: Colors.white24,
-                                  child: const Icon(Icons.image_not_supported, 
-                                    color: Colors.white54, size: 20),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isUser 
+                      ? (conversation.isFailed ? AppColors.error : AppColors.primary) 
+                      : AppColors.surface,
+                  borderRadius: BorderRadius.circular(16).copyWith(
+                    bottomRight: isUser ? const Radius.circular(4) : null,
+                    bottomLeft: !isUser ? const Radius.circular(4) : null,
+                  ),
+                  border: isUser ? null : Border.all(color: AppColors.divider),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Show images for user messages (local OR remote)
+                    if (isUser && hasAnyImages) ...[
+                      _buildReferenceImagesPreview(conversation),
+                      const SizedBox(height: 8),
+                    ],
+                    
+                    // Message text
+                    Text(
+                      conversation.message,
+                      style: AppTextStyles.body.copyWith(
+                        color: isUser ? Colors.white : AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                  ],
-                  
-                  Text(
-                    conversation.message,
-                    style: AppTextStyles.body.copyWith(
-                      color: isUser ? Colors.white : AppColors.textPrimary,
-                    ),
-                  ),
+                    
+                    // Upload status indicator for user messages
+                    if (isUser && (conversation.isUploading || conversation.isSending || conversation.isFailed)) ...[
+                      const SizedBox(height: 6),
+                      _buildUploadStatusIndicator(conversation),
+                    ],
 
-                  // Show generated content preview for AI responses - tappable
-                  if (conversation.hasGeneratedContent) ...[
-                    const SizedBox(height: 12),
-                    GestureDetector(
-                      onTap: () => _showGeneratedContentDetail(conversation),
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.background,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.divider),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (conversation.generatedImageUrl != null) ...[
-                              GestureDetector(
-                                onTap: () => _openImageViewer(
-                                  conversation.generatedImageUrl!,
-                                  conversation.generatedCaption,
+                    // Show generated content preview for AI responses - tappable
+                    if (conversation.hasGeneratedContent) ...[
+                      const SizedBox(height: 12),
+                      GestureDetector(
+                        onTap: () => _showGeneratedContentDetail(conversation),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.divider),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (conversation.generatedImageUrl != null) ...[
+                                GestureDetector(
+                                  onTap: () => _openImageViewer(
+                                    conversation.generatedImageUrl!,
+                                    conversation.generatedCaption,
+                                  ),
+                                  child: Stack(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: CachedNetworkImage(
+                                          imageUrl: conversation.generatedImageUrl!,
+                                          height: 120,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      Positioned(
+                                        right: 4,
+                                        bottom: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black54,
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: const Icon(
+                                            Icons.zoom_in,
+                                            color: Colors.white,
+                                            size: 16,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                child: Stack(
+                                const SizedBox(height: 8),
+                              ],
+                              if (conversation.generatedCaption != null) ...[
+                                Text(
+                                  conversation.generatedCaption!,
+                                  style: AppTextStyles.small,
+                                  maxLines: 8,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: CachedNetworkImage(
-                                        imageUrl: conversation.generatedImageUrl!,
-                                        height: 120,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
+                                    Text(
+                                      'ແຕະເບິ່ງລາຍລະອຽດ',
+                                      style: AppTextStyles.small.copyWith(
+                                        color: AppColors.primary,
+                                        fontSize: 10,
                                       ),
                                     ),
-                                    Positioned(
-                                      right: 4,
-                                      bottom: 4,
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black54,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: const Icon(
-                                          Icons.zoom_in,
-                                          color: Colors.white,
-                                          size: 16,
-                                        ),
-                                      ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.open_in_full,
+                                      size: 12,
+                                      color: AppColors.primary,
                                     ),
                                   ],
                                 ),
-                              ),
-                              const SizedBox(height: 8),
+                              ],
                             ],
-                            if (conversation.generatedCaption != null) ...[
-                              Text(
-                                conversation.generatedCaption!,
-                                style: AppTextStyles.small,
-                                maxLines: 8, // Show full professional caption
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    'ແຕະເບິ່ງລາຍລະອຽດ',
-                                    style: AppTextStyles.small.copyWith(
-                                      color: AppColors.primary,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.open_in_full,
-                                    size: 12,
-                                    color: AppColors.primary,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
 
-                  // Processing time for AI responses
-                  if (!isUser && conversation.processingTimeMs != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '⚡ ${(conversation.processingTimeMs! / 1000).toStringAsFixed(1)}s',
-                      style: AppTextStyles.small.copyWith(
-                        color: AppColors.textSecondary,
-                        fontSize: 10,
+                    // Processing time for AI responses
+                    if (!isUser && conversation.processingTimeMs != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '⚡ ${(conversation.processingTimeMs! / 1000).toStringAsFixed(1)}s',
+                        style: AppTextStyles.small.copyWith(
+                          color: AppColors.textSecondary,
+                          fontSize: 10,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1406,6 +1453,150 @@ class _PostChatScreenState extends State<PostChatScreen> {
         ],
       ),
     );
+  }
+  
+  /// Build reference images preview (supports both local files and remote URLs)
+  Widget _buildReferenceImagesPreview(ChatConversation conversation) {
+    // Prefer local images for instant preview, fall back to remote URLs
+    final images = conversation.hasLocalImages 
+        ? conversation.localImagePaths! 
+        : conversation.referenceImages!;
+    final isLocal = conversation.hasLocalImages;
+    
+    return SizedBox(
+      height: 60,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        itemCount: images.length,
+        itemBuilder: (context, index) {
+          return Padding(
+            padding: EdgeInsets.only(
+              right: index < images.length - 1 ? 6 : 0,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Stack(
+                children: [
+                  // Image (local file or network)
+                  if (isLocal)
+                    Image.file(
+                      File(images[index]),
+                      width: 60,
+                      height: 60,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 60,
+                        height: 60,
+                        color: Colors.white24,
+                        child: const Icon(Icons.image_not_supported, 
+                          color: Colors.white54, size: 20),
+                      ),
+                    )
+                  else
+                    CachedNetworkImage(
+                      imageUrl: images[index],
+                      width: 60,
+                      height: 60,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(
+                        width: 60,
+                        height: 60,
+                        color: Colors.white24,
+                      ),
+                      errorWidget: (_, __, ___) => Container(
+                        width: 60,
+                        height: 60,
+                        color: Colors.white24,
+                        child: const Icon(Icons.image_not_supported, 
+                          color: Colors.white54, size: 20),
+                      ),
+                    ),
+                  
+                  // Uploading overlay
+                  if (conversation.isUploading)
+                    Container(
+                      width: 60,
+                      height: 60,
+                      color: Colors.black38,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+  
+  /// Build upload status indicator (clock, check, or error icon)
+  Widget _buildUploadStatusIndicator(ChatConversation conversation) {
+    IconData icon;
+    String text;
+    Color color = Colors.white70;
+    
+    if (conversation.isUploading) {
+      icon = Icons.cloud_upload_outlined;
+      text = 'Uploading...';
+    } else if (conversation.isSending) {
+      icon = Icons.schedule;
+      text = 'Sending...';
+    } else if (conversation.isFailed) {
+      icon = Icons.error_outline;
+      text = 'Failed. Tap to retry';
+      color = Colors.white;
+    } else {
+      return const SizedBox.shrink();
+    }
+    
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: color),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: AppTextStyles.small.copyWith(
+            color: color,
+            fontSize: 10,
+          ),
+        ),
+      ],
+    );
+  }
+  
+  /// Retry sending a failed message
+  Future<void> _retryMessage(ChatConversation conversation) async {
+    if (!conversation.isFailed) return;
+    
+    print('🔄 [POST_CHAT] Retrying failed message: ${conversation.message}');
+    
+    // Remove the failed message
+    setState(() {
+      _conversations.removeWhere((c) => c.id == conversation.id);
+    });
+    
+    // Re-add images if they were local
+    if (conversation.hasLocalImages) {
+      for (final path in conversation.localImagePaths!) {
+        final file = File(path);
+        if (await file.exists()) {
+          _referenceImages.add(file);
+        }
+      }
+    }
+    
+    // Retry sending
+    await _sendMessage(conversation.message);
   }
 
   Widget _buildTypingIndicator() {
@@ -1443,11 +1634,11 @@ class _PostChatScreenState extends State<PostChatScreen> {
               children: [
                 // Animated dots
                 Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildDot(0),
-                    _buildDot(1),
-                    _buildDot(2),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDot(0),
+                _buildDot(1),
+                _buildDot(2),
                     const SizedBox(width: 8),
                     Text(
                       'AI is working...',
@@ -1746,40 +1937,40 @@ class _PostChatScreenState extends State<PostChatScreen> {
               Expanded(
                 child: Container(
                   constraints: const BoxConstraints(maxHeight: 120),
-                  child: TextField(
-                    controller: _messageController,
-                    focusNode: _focusNode,
+                child: TextField(
+                  controller: _messageController,
+                  focusNode: _focusNode,
                     maxLines: null,
                     minLines: 1,
                     keyboardType: TextInputType.multiline,
                     textInputAction: TextInputAction.newline,
-                    decoration: InputDecoration(
+                  decoration: InputDecoration(
                       hintText: 'Describe what you want to change...',
-                      hintStyle: AppTextStyles.body.copyWith(
-                        color: AppColors.textSecondary,
+                    hintStyle: AppTextStyles.body.copyWith(
+                      color: AppColors.textSecondary,
                         fontSize: 14,
-                      ),
-                      border: OutlineInputBorder(
+                    ),
+                    border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide(color: AppColors.divider),
-                      ),
-                      enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: AppColors.divider),
+                    ),
+                    enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide(color: AppColors.divider),
-                      ),
-                      focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: AppColors.divider),
+                    ),
+                    focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(20),
                         borderSide: BorderSide(color: AppColors.primary, width: 1.5),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.background,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
                     ),
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                        vertical: 10,
+                    ),
+                  ),
                     onChanged: (_) => setState(() {}),
-                    enabled: !_isSending,
+                  enabled: !_isSending,
                   ),
                 ),
               ),
