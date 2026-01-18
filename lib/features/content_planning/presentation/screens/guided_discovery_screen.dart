@@ -33,7 +33,8 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   String? _error;
 
   // User selections
-  String? _selectedPersonaId;
+  String? _selectedTopLevelPersonaId; // NEW: "personal" or "business" (step 1)
+  String? _selectedPersonaId;          // The actual sub-persona selected (step 2)
   String? _selectedGoalId;
   String? _selectedComfortId;
   String? _selectedStyleId;
@@ -176,7 +177,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
           emoji: '📦',
           title: 'Add Products for Better Results',
           message: _selectedPersonaId == 'product_sales'
-              ? 'You selected "Selling Products" - AI needs your product info to create accurate, compelling content with real prices and features.'
+              ? 'You selected "E-commerce & Retail" - AI needs your product info to create accurate, compelling content with real prices and features.'
               : 'You selected "Local Business" - Adding your products/services helps AI create content that drives sales.',
           primaryAction: 'Add Products Now',
           secondaryAction: 'Continue Without',
@@ -197,6 +198,7 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
       }
       
       // PERSONAL BRAND & CONTENT CREATORS: Need host images (strongly recommended)
+      // NOTE: business_brand does NOT need host images (company-focused, not individual)
       if ((_selectedPersonaId == 'personal_brand' || _selectedPersonaId == 'content_creator') &&
           _brandStatus?.hasHostImages != true) {
         final result = await _showSmartPrompt(
@@ -222,6 +224,29 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
             }
           }
           return false; // Stay on current step if cancelled
+        }
+      }
+      
+      // BUSINESS BRAND: Recommend adding logo (brand-focused)
+      if (_selectedPersonaId == 'business_brand' && _brandStatus?.hasLogo != true) {
+        final result = await _showSmartPrompt(
+          emoji: '🏢',
+          title: 'Add Your Company Logo',
+          message: 'Business branding works best with your company logo prominently featured! Your logo will be integrated into AI-generated content to build brand recognition.',
+          primaryAction: 'Add Logo Now',
+          secondaryAction: 'Skip for Now',
+        );
+        if (result == 'primary') {
+          if (mounted) {
+            final added = await context.push('/brand-edit');
+            if (added == true) {
+              // Refresh brand status
+              final newStatus = await _brandSetupRepository.getSetupStatus();
+              setState(() => _brandStatus = newStatus);
+              return true;
+            }
+          }
+          return false;
         }
       }
     }
@@ -337,9 +362,25 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
   bool _validateCurrentStep() {
     switch (_currentStep) {
       case 0:
-        if (_selectedPersonaId == null) {
-          AppSnackBar.showError(context, 'Please select who you are');
-          return false;
+        // 2-step persona validation
+        final hasTopLevelPersonas = (_options?.topLevelPersonas ?? []).isNotEmpty;
+        if (hasTopLevelPersonas) {
+          // Step 1: Top-level selection required
+          if (_selectedTopLevelPersonaId == null) {
+            AppSnackBar.showError(context, 'Please select Personal or Business');
+            return false;
+          }
+          // Step 2: Sub-persona selection required
+          if (_selectedPersonaId == null) {
+            AppSnackBar.showError(context, 'Please select your specific type');
+            return false;
+          }
+        } else {
+          // Fallback: flat persona selection
+          if (_selectedPersonaId == null) {
+            AppSnackBar.showError(context, 'Please select who you are');
+            return false;
+          }
         }
         return true;
       case 1:
@@ -616,8 +657,178 @@ class _GuidedDiscoveryScreenState extends State<GuidedDiscoveryScreen>
     }
   }
 
-  // ========== STEP 1: PERSONA ==========
+  // ========== STEP 1: PERSONA (2-STEP SELECTION) ==========
   Widget _buildPersonaStep() {
+    // Check if we have top-level personas (new 2-step flow)
+    final hasTopLevelPersonas = (_options?.topLevelPersonas ?? []).isNotEmpty;
+    
+    if (!hasTopLevelPersonas) {
+      // Fallback to old flat list
+      return _buildFlatPersonaStep();
+    }
+    
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Step 1: Choose Personal or Business
+          if (_selectedTopLevelPersonaId == null) ...[
+            Text(
+              'What type of brand are you building?',
+              style: AppTextStyles.h2,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'This determines your content strategy approach',
+              style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 24),
+
+            // Top-level persona cards (Personal vs Business)
+            ...(_options?.topLevelPersonas ?? []).map((persona) => _buildTopLevelPersonaCard(persona)),
+          ]
+          // Step 2: Choose specific sub-persona
+          else ...[
+            // Back to step 1 button
+            GestureDetector(
+              onTap: () => setState(() {
+                _selectedTopLevelPersonaId = null;
+                _selectedPersonaId = null;
+              }),
+              child: Row(
+                children: [
+                  Icon(Icons.arrow_back_ios, size: 16, color: AppColors.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Change type',
+                    style: AppTextStyles.body.copyWith(color: AppColors.primary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            
+            Text(
+              _selectedTopLevelPersonaId == 'personal' 
+                  ? 'What kind of personal brand?'
+                  : 'What type of business?',
+              style: AppTextStyles.h2,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Choose the option that best matches your situation',
+              style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 24),
+
+            // Sub-persona cards
+            ..._getSubPersonasForSelection().map((persona) => _buildPersonaCard(persona)),
+          ],
+        ],
+      ),
+    );
+  }
+  
+  /// Get sub-personas for the selected top-level persona
+  List<PlanPersona> _getSubPersonasForSelection() {
+    if (_selectedTopLevelPersonaId == null || _options == null) return [];
+    
+    final topLevel = _options!.topLevelPersonas
+        .where((p) => p.id == _selectedTopLevelPersonaId)
+        .firstOrNull;
+    
+    return topLevel?.subPersonas ?? [];
+  }
+  
+  /// Build top-level persona card (Personal vs Business)
+  Widget _buildTopLevelPersonaCard(PlanPersona persona) {
+    final isSelected = _selectedTopLevelPersonaId == persona.id;
+    
+    return GestureDetector(
+      onTap: () => setState(() => _selectedTopLevelPersonaId = persona.id),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primary.withValues(alpha: 0.08) : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : Colors.grey.shade200,
+            width: isSelected ? 2.5 : 1.5,
+          ),
+          boxShadow: isSelected 
+              ? [BoxShadow(color: AppColors.primary.withValues(alpha: 0.15), blurRadius: 12, offset: const Offset(0, 4))]
+              : null,
+        ),
+        child: Row(
+          children: [
+            // Large emoji/icon
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.primary.withValues(alpha: 0.15)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isSelected ? AppColors.primary.withValues(alpha: 0.3) : Colors.grey.shade200,
+                ),
+              ),
+              child: Center(
+                child: Text(persona.emoji, style: const TextStyle(fontSize: 36)),
+              ),
+            ),
+            const SizedBox(width: 16),
+            // Title and subtitle
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    persona.title,
+                    style: AppTextStyles.h3.copyWith(
+                      color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    persona.subtitle,
+                    style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+                  ),
+                  if (persona.description != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      persona.description!,
+                      style: AppTextStyles.small.copyWith(color: AppColors.textSecondary.withValues(alpha: 0.8)),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (isSelected)
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check, color: Colors.white, size: 18),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+  
+  /// Fallback: Old flat persona selection (for backward compatibility)
+  Widget _buildFlatPersonaStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(

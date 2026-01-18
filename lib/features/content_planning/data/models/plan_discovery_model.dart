@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// Persona option - "Who are you?"
+/// Supports 2-step selection: Top-level (Personal/Business) -> Specific sub-persona
 @immutable
 class PlanPersona {
   final String id;
@@ -12,6 +13,12 @@ class PlanPersona {
   final List<String> contentFocus;
   final int sortOrder;
   final bool isActive;
+  // New fields for 2-step selection
+  final String? personaType;    // "personal" or "business"
+  final bool isTopLevel;        // true for Personal/Business top categories
+  final String? parentId;       // parent persona id (null for top-level)
+  final String? iconUrl;        // optional icon URL
+  final List<PlanPersona> subPersonas; // sub-personas (for top-level personas)
 
   const PlanPersona({
     required this.id,
@@ -23,6 +30,11 @@ class PlanPersona {
     this.contentFocus = const [],
     this.sortOrder = 0,
     this.isActive = true,
+    this.personaType,
+    this.isTopLevel = false,
+    this.parentId,
+    this.iconUrl,
+    this.subPersonas = const [],
   });
 
   factory PlanPersona.fromJson(Map<String, dynamic> json) {
@@ -39,8 +51,22 @@ class PlanPersona {
           [],
       sortOrder: json['sort_order'] as int? ?? 0,
       isActive: json['is_active'] as bool? ?? true,
+      personaType: json['persona_type'] as String?,
+      isTopLevel: json['is_top_level'] as bool? ?? false,
+      parentId: json['parent_id'] as String?,
+      iconUrl: json['icon_url'] as String?,
+      subPersonas: (json['sub_personas'] as List<dynamic>?)
+              ?.map((e) => PlanPersona.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
     );
   }
+  
+  /// Check if this is a "Personal" type persona
+  bool get isPersonalType => personaType == 'personal';
+  
+  /// Check if this is a "Business" type persona
+  bool get isBusinessType => personaType == 'business';
 }
 
 /// Success goal option - "What would success look like?"
@@ -274,7 +300,9 @@ class BrandTone {
 /// All discovery options bundled together
 @immutable
 class PlanDiscoveryOptions {
-  final List<PlanPersona> personas;
+  // 2-step persona selection: top-level categories with sub-personas
+  final List<PlanPersona> topLevelPersonas; // Personal, Business (with subPersonas populated)
+  final List<PlanPersona> personas;          // All selectable personas flat list (for backward compatibility)
   final List<PlanSuccessGoal> successGoals;
   final List<PlanComfortLevel> comfortLevels;
   final List<PlanVisualStyle> visualStyles;
@@ -283,6 +311,7 @@ class PlanDiscoveryOptions {
   final List<BrandTone> brandTones;
 
   const PlanDiscoveryOptions({
+    this.topLevelPersonas = const [],
     this.personas = const [],
     this.successGoals = const [],
     this.comfortLevels = const [],
@@ -294,6 +323,10 @@ class PlanDiscoveryOptions {
 
   factory PlanDiscoveryOptions.fromJson(Map<String, dynamic> json) {
     return PlanDiscoveryOptions(
+      topLevelPersonas: (json['top_level_personas'] as List<dynamic>?)
+              ?.map((e) => PlanPersona.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
       personas: (json['personas'] as List<dynamic>?)
               ?.map((e) => PlanPersona.fromJson(e as Map<String, dynamic>))
               .toList() ??
@@ -323,6 +356,12 @@ class PlanDiscoveryOptions {
               .toList() ??
           [],
     );
+  }
+  
+  /// Get all sub-personas for a given top-level persona
+  List<PlanPersona> getSubPersonasFor(String topLevelId) {
+    final topLevel = topLevelPersonas.where((p) => p.id == topLevelId).firstOrNull;
+    return topLevel?.subPersonas ?? [];
   }
 }
 
