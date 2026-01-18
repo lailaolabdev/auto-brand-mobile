@@ -449,15 +449,24 @@ class _PostChatScreenState extends State<PostChatScreen> {
     // ═══════════════════════════════════════════════════════════════════
     List<String> imageUrls = [];
     if (hasImages) {
-      print('📤 [POST_CHAT] Uploading ${_referenceImages.length} reference images in background...');
+      print('📤 [POST_CHAT] Uploading ${localImagePaths.length} reference images in background...');
       
-      // Restore _referenceImages temporarily for upload
-      // (they were cleared in _clearSelections)
+      // Create File objects from local paths for upload
       final imagesToUpload = localImagePaths.map((p) => File(p)).toList();
+      
+      // Temporarily add to _referenceImages for upload function
       _referenceImages.addAll(imagesToUpload);
       
       imageUrls = await _uploadReferenceImages();
       print('📤 [POST_CHAT] Upload complete. Got ${imageUrls.length} URLs');
+      
+      // IMPORTANT: Clear _referenceImages after upload to remove from input area
+      if (mounted) {
+        setState(() {
+          _referenceImages.clear();
+          _uploadedImageUrls.clear();
+        });
+      }
       
       // Update message status based on upload result
       if (mounted) {
